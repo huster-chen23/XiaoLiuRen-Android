@@ -324,28 +324,18 @@ fun ChatScreen(viewModel: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(state.messages, key = { it.id }) { msg ->
-                    ChatBubbleItem(msg, onOpenSettings = viewModel::openSettings)
+                    ChatBubbleItem(
+                        message = msg,
+                        onJumpToBoard = { viewModel.selectTab(AppTab.DAILY_BOARD) }
+                    )
                 }
                 if (state.isLoading) {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = VermilionPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "正在调用本地小六壬与《玉匣记》工具并生成解读...",
-                                fontSize = 12.sp,
-                                color = MutedInk
-                            )
-                        }
+                        ThinkingProcessCard(
+                            title = state.thinkingStatusText.ifBlank { "AI 正在思考并调用本地排盘工具..." },
+                            thinkingContent = "",
+                            isThinkingActive = true
+                        )
                     }
                 }
             }
@@ -356,7 +346,7 @@ fun ChatScreen(viewModel: MainViewModel) {
 @Composable
 private fun ChatBubbleItem(
     message: ChatMessage,
-    onOpenSettings: () -> Unit
+    onJumpToBoard: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -376,48 +366,65 @@ private fun ChatBubbleItem(
                 )
             }
         } else {
-            if (message.toolLogs.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = JadeBg,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Build,
-                                contentDescription = null,
-                                tint = JadeGood,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "本地程序工具已精确计算（零幻觉）",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = JadeGood
-                            )
-                        }
-                        message.toolLogs.forEach { log ->
-                            Text(
-                                text = "• $log",
-                                fontSize = 11.sp,
-                                color = InkText.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
+            val combinedThinking = buildString {
+                if (message.thinkingProcess.isNotBlank()) {
+                    append(message.thinkingProcess)
+                } else if (message.toolLogs.isNotEmpty()) {
+                    message.toolLogs.forEach { appendLine("▸ $it") }
                 }
+            }.trim()
+
+            if (combinedThinking.isNotBlank()) {
+                ThinkingProcessCard(
+                    title = if (message.toolLogs.isNotEmpty()) {
+                        "已完成思考 · 本地程序精准排盘（${message.toolLogs.size} 步）"
+                    } else {
+                        "已完成深度思考"
+                    },
+                    thinkingContent = combinedThinking,
+                    isThinkingActive = false,
+                    initiallyExpanded = false,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
             }
 
             if (message.divinationResult != null) {
-                DivinationCard(
-                    result = message.divinationResult,
-                    showYuXiaJiCard = true,
-                    onOpenSettings = onOpenSettings,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
+                val res = message.divinationResult
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFF5EFE4),
+                    border = BorderStroke(1.dp, SubtleBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clickable { onJumpToBoard() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "参考卦路：${res.guaLuText}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkText
+                            )
+                            Text(
+                                text = "${res.snapshot.effectiveSolarDateText} ${res.snapshot.lunarDate.shortText}（${res.snapshot.dayGanZhi.text}日）",
+                                fontSize = 10.5.sp,
+                                color = MutedInk
+                            )
+                        }
+                        Text(
+                            text = "首页看全盘 ›",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = VermilionPrimary
+                        )
+                    }
+                }
             }
 
             if (message.text.isNotBlank()) {
@@ -427,11 +434,9 @@ private fun ChatBubbleItem(
                     border = BorderStroke(1.dp, SubtleBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = message.text,
-                        color = InkText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    FormattedMarkdownText(
+                        markdown = message.text,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                     )
                 }
             }

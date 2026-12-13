@@ -30,6 +30,7 @@ data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val isUser: Boolean,
     val text: String,
+    val thinkingProcess: String = "",
     val divinationResult: XiaoLiuRenResult? = null,
     val toolLogs: List<String> = emptyList(),
     val isError: Boolean = false
@@ -43,6 +44,7 @@ data class MainUiState(
     val currentCalendar: CalendarSnapshot,
     val settings: GlmSettings,
     val isLoading: Boolean = false,
+    val thinkingStatusText: String = "",
     val showSettingsDialog: Boolean = false,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false
@@ -222,7 +224,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             state.copy(
                 messages = state.messages + userMessage,
-                isLoading = true
+                isLoading = true,
+                thinkingStatusText = "正在连接智谱 ${currentSettings.model} 思考中..."
             )
         }
 
@@ -231,17 +234,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val response = glmClient.chatWithTools(
                     settings = currentSettings,
                     history = historyBefore,
-                    userMessage = text
+                    userMessage = text,
+                    onStatusUpdate = { status ->
+                        _uiState.update { it.copy(thinkingStatusText = status) }
+                    }
                 )
                 val botMessage = ChatMessage(
                     isUser = false,
                     text = response.replyText,
+                    thinkingProcess = response.thinkingProcess,
                     divinationResult = response.xiaoLiuRenResult,
                     toolLogs = response.toolLogs
                 )
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        thinkingStatusText = "",
                         currentCalendar = LunarCalendar.snapshot(LocalDateTime.now(), currentSettings.lateZiRule),
                         messages = state.messages + botMessage
                     )
@@ -255,6 +263,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        thinkingStatusText = "",
                         messages = state.messages + errMessage
                     )
                 }

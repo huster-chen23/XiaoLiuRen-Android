@@ -114,7 +114,7 @@ enum class Palace(
         nature = "人来喜·和合",
         responseNumbersText = "一五七",
         responseDays = listOf(1, 5, 7),
-        direction = "失物坤方",
+        direction = "失物坤方(西南)",
         poemLines = listOf(
             "小吉最吉昌",
             "路上好商量",

@@ -27,6 +27,7 @@ data class GlmChatTurn(
 
 data class GlmAgentResponse(
     val replyText: String,
+    val thinkingProcess: String,
     val toolLogs: List<String>,
     val xiaoLiuRenResult: XiaoLiuRenResult?
 )
@@ -45,7 +46,8 @@ class ZhipuGlmClient {
     suspend fun chatWithTools(
         settings: GlmSettings,
         history: List<GlmChatTurn>,
-        userMessage: String
+        userMessage: String,
+        onStatusUpdate: (String) -> Unit = {}
     ): GlmAgentResponse = withContext(Dispatchers.IO) {
         require(settings.apiKey.isNotBlank()) { "请先在右上角「设置」中填入智谱 GLM API Key" }
 
@@ -73,9 +75,12 @@ class ZhipuGlmClient {
 
         val toolsSchema = ToolRegistry.buildToolsSchema()
         val toolLogs = mutableListOf<String>()
+        val thinkingBuilder = StringBuilder()
         var latestDivination: XiaoLiuRenResult? = null
 
-        repeat(5) {
+        onStatusUpdate("正在连接智谱 ${settings.model} 思考中...")
+
+        repeat(5) { round ->
             val requestBody = buildJsonObject {
                 put("model", settings.model)
                 put("temperature", 0.3)
@@ -90,6 +95,12 @@ class ZhipuGlmClient {
             val assistantMsg = choice["message"]?.jsonObject
                 ?: throw IOException("智谱接口返回格式异常：缺少 message")
 
+            val reasoning = assistantMsg["reasoning_content"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (reasoning.isNotBlank()) {
+                if (thinkingBuilder.isNotEmpty()) thinkingBuilder.appendLine()
+                thinkingBuilder.appendLine(reasoning)
+            }
+
             val toolCalls = assistantMsg["tool_calls"]?.jsonArray
             if (toolCalls != null && toolCalls.isNotEmpty()) {
                 messages.add(assistantMsg)
@@ -100,8 +111,11 @@ class ZhipuGlmClient {
                     val fnName = fnObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val fnArgs = fnObj["arguments"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
+                    onStatusUpdate("正在调用本地工具：$fnName ...")
                     val output = ToolRegistry.execute(fnName, fnArgs, settings.lateZiRule)
                     toolLogs.add(output.summary)
+                    if (thinkingBuilder.isNotEmpty()) thinkingBuilder.appendLine()
+                    thinkingBuilder.appendLine("▸ [步骤${round + 1}·本地程序计算] ${output.summary}")
                     if (output.xiaoLiuRenResult != null) {
                         latestDivination = output.xiaoLiuRenResult
                     }
@@ -115,10 +129,12 @@ class ZhipuGlmClient {
                         }
                     )
                 }
+                onStatusUpdate("本地排盘已完成，AI 正在深度推理与组织建议...")
             } else {
                 val content = assistantMsg["content"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 return@withContext GlmAgentResponse(
-                    replyText = content.ifBlank { "已完成排盘，请查看上方宜忌卡。" },
+                    replyText = content.ifBlank { "已完成排盘，请查看结果。" },
+                    thinkingProcess = thinkingBuilder.toString().trim(),
                     toolLogs = toolLogs,
                     xiaoLiuRenResult = latestDivination
                 )
@@ -127,6 +143,7 @@ class ZhipuGlmClient {
 
         GlmAgentResponse(
             replyText = latestDivination?.toFormattedCardText() ?: "工具调用轮次已达上限，请重试。",
+            thinkingProcess = thinkingBuilder.toString().trim(),
             toolLogs = toolLogs,
             xiaoLiuRenResult = latestDivination
         )
@@ -186,11 +203,9 @@ class ZhipuGlmClient {
 3. 严禁自行推算农历、时辰、宫位、应期或黄历神煞！所有卦路、十二时辰时宫、应期真实日期、方位与《玉匣记》数据必须严格采用工具返回值。
 
 【回复规范】
-- 当用户问「今天帮我算一下」或问全天安排时，请给出：
-  1. 若工具返回 `late_zi_notice`（23:00–23:59 晚子时），先用一句话说明晚子时换日口径。
-  2. 【卦路】【判词】【宜忌卡】【应期】【方位】以及《玉匣记》当日核心方位/吉凶提醒。
-  3. 结合用户当天星期与生活节奏，重点点评今日标星的黄金吉时（⭐⭐/⭐）与当前时辰（⬅️）该做什么、避什么。
-- 当用户问具体某件事（谈合作、求财、出行、寻物、杂占等）时，直奔主题给出现实可执行的现代建议，不要生硬堆砌术语。
+- 首页已经展示完整排盘卡，你在对话里不要机械重复一大堆模板数据，直接围绕用户的问题给清晰、直奔主题、接地气的回答！
+- 提到「坤方」「巽方」「应期」等传统术语时，顺带用括号给出大白话（如「坤方（西南方）」）。
+- 结构建议：先一句话亮出核心结论，再分点给出黄金时段/避坑提醒/具体行动建议，语言温和自然。
         """.trimIndent()
     }
 }

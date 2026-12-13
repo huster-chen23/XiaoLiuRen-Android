@@ -71,60 +71,8 @@ fun DivinationCard(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Late-Zi (23:00-23:59) explicit explanation banner
-        if (!result.snapshot.lateZiNotice.isNullOrBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = GoldBg,
-                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = GoldAccent,
-                        modifier = Modifier
-                            .size(17.dp)
-                            .padding(top = 1.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "晚子时换日提示（${result.snapshot.lateZiRule.title}）",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldAccent
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = result.snapshot.lateZiNotice,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = InkText
-                        )
-                        if (onOpenSettings != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "点此切换换日口径 ›",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = VermilionPrimary,
-                                modifier = Modifier.clickable { onOpenSettings() }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -132,7 +80,7 @@ fun DivinationCard(
             border = BorderStroke(1.dp, SubtleBorder),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(12.dp)) {
                 // Header: Title & Lunar/Solar time
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -247,12 +195,9 @@ fun DivinationCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-                // 【应期】日宫应期数字换算真实日期
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 【全天十二时辰排盘表】
-                SectionLabel("【全天十二时辰排盘表】子~亥（⭐推荐 / ⭐⭐黄金吉时 / ⬅️当前）")
-                Spacer(modifier = Modifier.height(6.dp))
+                // 【全天十二时辰排盘表】高密度一屏尽览 12 时辰
+                SectionLabel("【全天十二时辰盘】一屏速览（⭐推荐 / ⭐⭐黄金吉时 / ⬅当前）")
+                Spacer(modifier = Modifier.height(4.dp))
                 ShichenScheduleTable(rows = result.hourlySchedule)
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -267,7 +212,14 @@ fun DivinationCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     SectionLabel("【应期】日宫「${result.dayPalace.displayName}」数字（${result.dayPalace.responseNumbersText}）")
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "💡 什么是应期：指今天起卦、筹划或问及的事情，最容易在几天后迎来结果、回音或关键节点。日宫「${result.dayPalace.displayName}」主数「${result.dayPalace.responseNumbersText}」，对应以下 ${result.dayPalace.responseDays.joinToString("/") { "+${it}天" }} 三个重点观察日：",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MutedInk
+                )
+                Spacer(modifier = Modifier.height(5.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     result.responseDates.forEach { entry ->
                         Surface(
@@ -287,27 +239,35 @@ fun DivinationCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 【方位】
-                Row(
+                // 【方位】保留原提示 + 补充八卦方位白话对照
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFF3ECE0))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Explore,
-                        contentDescription = null,
-                        tint = VermilionPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Explore,
+                            contentDescription = null,
+                            tint = VermilionPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "【方位】${result.directionHint}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = InkText
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "【方位】${result.directionHint}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = InkText
+                        text = "💡 方位白话：「坤方」即西南方，「巽」即东南方，「艮」即东北方，「乾」即西北方，「离」即正南方，「坎」即正北方。寻物、求财或外出谈事可优先朝吉方留意。",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MutedInk
                     )
                 }
 
@@ -365,114 +325,115 @@ private fun ShichenScheduleTable(rows: List<ShichenScheduleEntry>) {
         border = BorderStroke(1.dp, SubtleBorder)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Table header
+            // Compact table header (~24dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFFEFE7D7))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("时辰", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.22f))
-                Text("时宫/六神", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.26f))
-                Text("✅ 宜 / ❌ 忌", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.52f))
+                Text("时辰", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.16f))
+                Text("时宫/黄道", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.22f))
+                Text("✅ 宜 / ❌ 忌（详细建议）", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = InkText, modifier = Modifier.weight(0.62f))
             }
 
             rows.forEachIndexed { idx, row ->
                 val rowBg = when {
-                    row.isCurrent -> Color(0xFFFDF0EA)
-                    row.starLevel == 2 -> Color(0xFFF6FAF7)
+                    row.isCurrent -> Color(0xFFFDECE5)
+                    row.starLevel == 2 -> Color(0xFFF3F9F5)
                     idx % 2 == 1 -> Color(0xFFF7F2E7)
                     else -> Color.Transparent
                 }
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(rowBg)
-                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        // Column 1: 时辰 + 时间 + 当前/星标
-                        Column(modifier = Modifier.weight(0.22f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = row.shichen.branch,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (row.isCurrent) VermilionPrimary else InkText
-                                )
-                                if (row.starLevel == 2) {
-                                    Text(text = " ⭐⭐", fontSize = 10.sp)
-                                } else if (row.starLevel == 1) {
-                                    Text(text = " ⭐", fontSize = 10.sp)
-                                }
-                            }
+                    // Col 1 (16%): 时辰 + 时间 + ⬅当前/星标
+                    Column(modifier = Modifier.weight(0.16f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = row.shichen.shortRange,
-                                fontSize = 10.sp,
-                                color = MutedInk
+                                text = row.shichen.branch,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (row.isCurrent) VermilionPrimary else InkText
                             )
                             if (row.isCurrent) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = VermilionPrimary,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "⬅当前",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "⬅",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VermilionPrimary
+                                )
+                            } else if (row.starLevel == 2) {
+                                Text(text = "⭐⭐", fontSize = 8.5.sp)
+                            } else if (row.starLevel == 1) {
+                                Text(text = "⭐", fontSize = 8.5.sp)
                             }
                         }
+                        Text(
+                            text = row.shichen.shortRange,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            color = if (row.isCurrent) VermilionPrimary else MutedInk
+                        )
+                    }
 
-                        // Column 2: 时宫 + 六神/应期 + 玉匣黄道
-                        Column(modifier = Modifier.weight(0.26f)) {
+                    // Col 2 (22%): 时宫 + 黄道标记 + 六神/应期
+                    Column(modifier = Modifier.weight(0.22f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = row.palace.displayName,
-                                fontSize = 13.sp,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (row.palace.isAuspicious) JadeGood else CrimsonBad
                             )
-                            Text(
-                                text = row.sixGodAndResponse,
-                                fontSize = 10.sp,
-                                color = MutedInk
-                            )
-                            Text(
-                                text = if (row.huangDao.isAuspicious) "黄道·${row.huangDao.godName}" else "黑道·${row.huangDao.godName}",
-                                fontSize = 9.sp,
-                                color = if (row.huangDao.isAuspicious) JadeGood else MutedInk
-                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = if (row.huangDao.isAuspicious) JadeBg else Color(0xFFEAE3D5)
+                            ) {
+                                Text(
+                                    text = if (row.huangDao.isAuspicious) "黄" else "黑",
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (row.huangDao.isAuspicious) JadeGood else MutedInk,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                )
+                            }
                         }
+                        Text(
+                            text = "${row.palace.sixGod}·${row.palace.responseNumbersText}",
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            color = MutedInk
+                        )
+                    }
 
-                        // Column 3: ✅宜 / ❌忌
-                        Column(modifier = Modifier.weight(0.52f)) {
-                            Text(
-                                text = "✅ ${row.conciseSuitable}",
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                fontWeight = if (row.isCurrent || row.starLevel == 2) FontWeight.SemiBold else FontWeight.Normal,
-                                color = InkText
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "❌ ${row.conciseAvoid}",
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                color = CrimsonBad.copy(alpha = 0.9f)
-                            )
-                        }
+                    // Col 3 (62%): Rich detailed 宜 / 忌
+                    Column(modifier = Modifier.weight(0.62f)) {
+                        Text(
+                            text = "宜：${row.conciseSuitable}",
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (row.isCurrent || row.starLevel == 2) FontWeight.SemiBold else FontWeight.Normal,
+                            color = InkText
+                        )
+                        Text(
+                            text = "忌：${row.conciseAvoid}",
+                            fontSize = 10.sp,
+                            lineHeight = 12.5.sp,
+                            color = CrimsonBad.copy(alpha = 0.88f)
+                        )
                     }
                 }
                 if (idx < rows.lastIndex) {
-                    HorizontalDivider(color = SubtleBorder.copy(alpha = 0.7f))
+                    HorizontalDivider(color = SubtleBorder.copy(alpha = 0.65f))
                 }
             }
         }
@@ -529,6 +490,13 @@ fun YuXiaJiDailyCard(
             Text(
                 text = "日柱：${info.dayGanZhi.text}日（纳音：${info.dayGanZhi.naYin}） · ${info.jianChu.summary}",
                 fontSize = 12.sp,
+                color = InkText
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "💡 白话：${info.jianChu.plainMeaning}",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
                 color = MutedInk
             )
 
@@ -600,6 +568,13 @@ fun YuXiaJiDailyCard(
                 DirectionTile("福神", info.directions.fortuneGod, GoldAccent, GoldBg, Modifier.weight(1f))
                 DirectionTile("避五鬼", info.directions.avoidGhost, MutedInk, Color(0xFFF1ECE2), Modifier.weight(1f))
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "💡 方位怎么用：求财谈钱优先朝财神方，约会/办事求顺朝喜神方，求安稳朝福神方，重大决定尽量避开五鬼方（八卦：艮=东北、乾=西北、坤=西南、离=正南、巽=东南）。",
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                color = MutedInk
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -630,8 +605,15 @@ fun YuXiaJiDailyCard(
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = info.mansion.poemCouple,
+                        text = "原诀：${info.mansion.poemCouple}",
                         fontSize = 11.sp,
+                        color = InkText.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "💡 白话：${info.mansion.plainMeaning}",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
                         color = MutedInk
                     )
                 }
@@ -656,8 +638,15 @@ fun YuXiaJiDailyCard(
                     Text(
                         text = "${info.pengZuFull}；${info.jianChu.pengZuLine}。",
                         fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        lineHeight = 17.sp,
                         color = InkText
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "💡 白话：${info.pengZuPlainFull}",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MutedInk
                     )
                 }
             }

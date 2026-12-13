@@ -336,16 +336,17 @@ object ToolRegistry {
         }
         val scNum = args["shichen_number"]?.jsonPrimitive?.intOrNull ?: LunarCalendar.getShichen(now.hour).number
         val sc = LunarCalendar.getShichenByNumber(scNum)
-        val text = YuXiaJiEngine.lookupOmen(category, sc.number)
+        val entry = YuXiaJiEngine.lookupOmenEntry(category, sc.number)
         val obj = buildJsonObject {
             put("category", category.title)
             put("shichen", "${sc.name}（${sc.rangeText}）")
-            put("original_text", text)
+            put("original_text", entry.original)
+            put("plain_note", entry.plainNote)
             put("source", "《绘图全本玉匣记·卷四》")
         }
         return ToolExecutionOutput(
             toolName = TOOL_LOOKUP_OMEN,
-            summary = "查《玉匣记·${category.title}》${sc.name}：$text",
+            summary = "查《玉匣记·${category.title}》${sc.name}：${entry.original}",
             jsonResult = obj.toString()
         )
     }

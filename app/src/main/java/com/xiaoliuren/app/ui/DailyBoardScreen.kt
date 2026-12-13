@@ -159,8 +159,9 @@ fun DailyBoardScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "有具体事项想结合今日排盘深聊？进入「AI 问事」",
-                    fontSize = 13.sp,
+                    text = "有具体事项想深聊？点此进入「AI 问事」",
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
                     color = VermilionPrimary
                 )
             }
