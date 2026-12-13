@@ -8,6 +8,7 @@ import com.xiaoliuren.app.ai.GlmSettings
 import com.xiaoliuren.app.ai.SettingsRepository
 import com.xiaoliuren.app.ai.ZhipuGlmClient
 import com.xiaoliuren.app.core.CalendarSnapshot
+import com.xiaoliuren.app.core.LateZiRule
 import com.xiaoliuren.app.core.LunarCalendar
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
@@ -16,7 +17,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 import java.util.UUID
+
+enum class AppTab(val label: String) {
+    DAILY_BOARD("今日排盘"),
+    OMEN_LOOKUP("玉匣杂占"),
+    AI_CHAT("AI问事")
+}
 
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -28,9 +36,12 @@ data class ChatMessage(
 )
 
 data class MainUiState(
+    val selectedTab: AppTab = AppTab.DAILY_BOARD,
+    val boardDayOffset: Int = 0,
+    val boardResult: XiaoLiuRenResult,
     val messages: List<ChatMessage> = emptyList(),
-    val currentCalendar: CalendarSnapshot = LunarCalendar.snapshot(),
-    val settings: GlmSettings = GlmSettings(),
+    val currentCalendar: CalendarSnapshot,
+    val settings: GlmSettings,
     val isLoading: Boolean = false,
     val showSettingsDialog: Boolean = false,
     val connectionTestStatus: String? = null,
@@ -42,22 +53,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepo = SettingsRepository(application)
     private val glmClient = ZhipuGlmClient()
 
-    private val _uiState = MutableStateFlow(
-        MainUiState(
-            settings = settingsRepo.load(),
-            currentCalendar = LunarCalendar.snapshot(),
-            messages = listOf(
-                ChatMessage(
-                    isUser = false,
-                    text = "你好！我是你的小六壬每日宜忌顾问。\n直接问我「今天帮我算一下」，我会先调用本地日历与小六壬计算器精确排盘，再为你生成今日卦路、判词、两列宜忌卡、应期日期与方位提示。"
+    private val _uiState: MutableStateFlow<MainUiState>
+
+    init {
+        val initialSettings = settingsRepo.load()
+        val initialResult = computeBoard(0, initialSettings.lateZiRule)
+        _uiState = MutableStateFlow(
+            MainUiState(
+                selectedTab = AppTab.DAILY_BOARD,
+                boardDayOffset = 0,
+                boardResult = initialResult,
+                currentCalendar = initialResult.snapshot,
+                settings = initialSettings,
+                messages = listOf(
+                    ChatMessage(
+                        isUser = false,
+                        text = "这里是可选的「AI 问事」顾问（默认模型 ${initialSettings.model}）。\n日常看全天十二时辰与《玉匣记》择日直接在首页「今日排盘」秒看即可；如果你有具体事项（谈合作、求财、出行、寻物、解梦或杂占），直接在这里问我，我会先调本地精准排盘再结合你的场景解答。"
+                    )
                 )
             )
         )
-    )
+    }
+
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    private fun computeBoard(dayOffset: Int, lateZiRule: LateZiRule): XiaoLiuRenResult {
+        val now = LocalDateTime.now()
+        return if (dayOffset == 0) {
+            XiaoLiuRenCalculator.calculate(now, lateZiRule, highlightCurrentShichen = true)
+        } else {
+            val baseEffective = LunarCalendar.snapshot(now, lateZiRule).effectiveDate
+            val targetDate = baseEffective.plusDays(dayOffset.toLong())
+            // Non-today view defaults to noon for clean whole-day inspection without late-Zi shift
+            val dt = targetDate.atTime(12, 0, 0)
+            XiaoLiuRenCalculator.calculate(dt, LateZiRule.MODERN_00, highlightCurrentShichen = false)
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun shiftBoardDay(delta: Int) {
+        _uiState.update { state ->
+            val nextOffset = state.boardDayOffset + delta
+            val nextResult = computeBoard(nextOffset, state.settings.lateZiRule)
+            state.copy(
+                boardDayOffset = nextOffset,
+                boardResult = nextResult
+            )
+        }
+    }
+
+    fun resetBoardToday() {
+        _uiState.update { state ->
+            val todayResult = computeBoard(0, state.settings.lateZiRule)
+            state.copy(
+                boardDayOffset = 0,
+                boardResult = todayResult,
+                currentCalendar = todayResult.snapshot
+            )
+        }
+    }
+
     fun refreshCalendar() {
-        _uiState.update { it.copy(currentCalendar = LunarCalendar.snapshot()) }
+        _uiState.update { state ->
+            val nowSnap = LunarCalendar.snapshot(LocalDateTime.now(), state.settings.lateZiRule)
+            val refreshedBoard = computeBoard(state.boardDayOffset, state.settings.lateZiRule)
+            state.copy(
+                currentCalendar = nowSnap,
+                boardResult = refreshedBoard
+            )
+        }
     }
 
     fun openSettings() {
@@ -70,9 +137,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSettings(newSettings: GlmSettings) {
         settingsRepo.save(newSettings)
-        _uiState.update {
-            it.copy(
-                settings = settingsRepo.load(),
+        val saved = settingsRepo.load()
+        _uiState.update { state ->
+            val refreshedBoard = computeBoard(state.boardDayOffset, saved.lateZiRule)
+            val nowSnap = LunarCalendar.snapshot(LocalDateTime.now(), saved.lateZiRule)
+            state.copy(
+                settings = saved,
+                boardResult = refreshedBoard,
+                currentCalendar = nowSnap,
                 showSettingsDialog = false,
                 connectionTestStatus = null
             )
@@ -92,22 +164,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runLocalInstantDivination() {
-        refreshCalendar()
-        val result = XiaoLiuRenCalculator.calculate()
+        val rule = _uiState.value.settings.lateZiRule
+        val result = XiaoLiuRenCalculator.calculate(LocalDateTime.now(), rule)
         val snap = result.snapshot
         val userMsg = ChatMessage(isUser = true, text = "立即按当前时间排盘")
         val assistantMsg = ChatMessage(
             isUser = false,
-            text = "已通过本地小六壬计算器完成即时排盘（无需联网）。如需 AI 结合具体问题深度解读，可在右上角设置智谱 GLM API Key。",
+            text = "已通过本地小六壬与《玉匣记》引擎完成今日全天 12 时辰即时排盘（0 延迟、无需联网）。",
             divinationResult = result,
             toolLogs = listOf(
-                "本地日历：${snap.solarDateText} ${snap.weekdayText} · ${snap.lunarDate.shortText} ${snap.shichen.name}",
+                "本地日历：${snap.effectiveSolarDateText} ${snap.effectiveWeekdayText} · ${snap.lunarDate.shortText}（${snap.dayGanZhi.text}日）${snap.shichen.name}",
                 "本地排盘：${result.guaLuText}"
             )
         )
         _uiState.update { state ->
             state.copy(
                 currentCalendar = snap,
+                boardResult = if (state.boardDayOffset == 0) result else state.boardResult,
                 messages = state.messages + userMsg + assistantMsg
             )
         }
@@ -122,14 +195,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentSettings = _uiState.value.settings
 
         if (!currentSettings.isConfigured) {
-            val localResult = XiaoLiuRenCalculator.calculate()
+            val localResult = XiaoLiuRenCalculator.calculate(LocalDateTime.now(), currentSettings.lateZiRule)
             val snap = localResult.snapshot
             val fallbackMsg = ChatMessage(
                 isUser = false,
-                text = "检测到尚未配置智谱 GLM API Key，已先为你调用本地小六壬程序完成今日排盘（见上方卡片）。\n点击右上角「设置」填入你的智谱 API Key 后，即可由 GLM 结合你的问题进行对话解读。",
+                text = "检测到尚未配置智谱 GLM API Key，已为你调用本地小六壬与《玉匣记》引擎排好今日全天 12 时辰盘（见上方卡片）。\n点击右上角「设置」填入智谱 API Key（默认 ${currentSettings.model}）即可开启 AI 场景问答。",
                 divinationResult = localResult,
                 toolLogs = listOf(
-                    "本地日历：${snap.solarDateText} ${snap.weekdayText} · ${snap.lunarDate.shortText} ${snap.shichen.name}",
+                    "本地日历：${snap.effectiveSolarDateText} ${snap.effectiveWeekdayText} · ${snap.lunarDate.shortText}（${snap.dayGanZhi.text}日）${snap.shichen.name}",
                     "本地排盘：${localResult.guaLuText}"
                 )
             )
@@ -169,14 +242,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
-                        currentCalendar = LunarCalendar.snapshot(),
+                        currentCalendar = LunarCalendar.snapshot(LocalDateTime.now(), currentSettings.lateZiRule),
                         messages = state.messages + botMessage
                     )
                 }
             } catch (e: Exception) {
                 val errMessage = ChatMessage(
                     isUser = false,
-                    text = "请求智谱 GLM 出错：${e.message ?: "未知错误"}\n请检查网络、API Key 或模型名称设置；你也可以点击顶部「即时排盘」使用离线本地排盘。",
+                    text = "请求智谱 GLM 出错：${e.message ?: "未知错误"}\n请检查网络、API Key 或模型名称（当前：${currentSettings.model}）；首页「今日排盘」无需联网可随时查看。",
                     isError = true
                 )
                 _uiState.update { state ->
@@ -190,13 +263,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearChat() {
+        val model = _uiState.value.settings.model
         _uiState.update { state ->
             state.copy(
-                currentCalendar = LunarCalendar.snapshot(),
+                currentCalendar = LunarCalendar.snapshot(LocalDateTime.now(), state.settings.lateZiRule),
                 messages = listOf(
                     ChatMessage(
                         isUser = false,
-                        text = "对话已清空。你可以随时对我说「今天帮我算一下」。"
+                        text = "对话已清空（当前模型 $model）。你可以问我具体事项，或对我说「今天帮我算一下」。"
                     )
                 )
             )

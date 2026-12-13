@@ -1,9 +1,12 @@
 package com.xiaoliuren.app.ai
 
+import com.xiaoliuren.app.core.LateZiRule
 import com.xiaoliuren.app.core.LunarCalendar
+import com.xiaoliuren.app.core.OmenCategory
 import com.xiaoliuren.app.core.Palace
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
+import com.xiaoliuren.app.core.YuXiaJiEngine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +35,7 @@ object ToolRegistry {
     const val TOOL_GET_CALENDAR = "get_current_datetime_and_calendar"
     const val TOOL_CALC_XIAOLIUREN = "calculate_xiaoliuren"
     const val TOOL_CALC_MATH_DATE = "calculate_date_offset_or_math"
+    const val TOOL_LOOKUP_OMEN = "lookup_yuxiaji_omen"
 
     fun buildToolsSchema(): JsonArray = buildJsonArray {
         add(
@@ -125,11 +129,37 @@ object ToolRegistry {
                 }
             }
         )
+        add(
+            buildJsonObject {
+                put("type", "function")
+                putJsonObject("function") {
+                    put("name", TOOL_LOOKUP_OMEN)
+                    put(
+                        "description",
+                        "查询《玉匣记》卷四十二时辰生活杂占原典：眼跳、耳热、耳鸣、嚏喷、心惊、鹊噪、面热。不传时辰默认查当前时辰。"
+                    )
+                    putJsonObject("parameters") {
+                        put("type", "object")
+                        putJsonObject("properties") {
+                            putJsonObject("category") {
+                                put("type", "string")
+                                put("description", "杂占类型：眼跳/耳热/耳鸣/嚏喷/心惊/鹊噪/面热")
+                            }
+                            putJsonObject("shichen_number") {
+                                put("type", "integer")
+                                put("description", "可选，时辰序号 1~12（子=1..亥=12），默认当前时辰")
+                            }
+                        }
+                    }
+                }
+            }
+        )
     }
 
     fun execute(
         toolName: String,
         argumentsJson: String,
+        lateZiRule: LateZiRule = LateZiRule.TRADITIONAL_23,
         nowProvider: () -> LocalDateTime = { LocalDateTime.now() }
     ): ToolExecutionOutput {
         val args = runCatching {
@@ -138,9 +168,10 @@ object ToolRegistry {
         }.getOrElse { JsonObject(emptyMap()) }
 
         return when (toolName) {
-            TOOL_GET_CALENDAR -> executeGetCalendar(args, nowProvider())
-            TOOL_CALC_XIAOLIUREN -> executeCalculateXiaoLiuRen(args, nowProvider())
+            TOOL_GET_CALENDAR -> executeGetCalendar(args, nowProvider(), lateZiRule)
+            TOOL_CALC_XIAOLIUREN -> executeCalculateXiaoLiuRen(args, nowProvider(), lateZiRule)
             TOOL_CALC_MATH_DATE -> executeMathOrDate(args, nowProvider())
+            TOOL_LOOKUP_OMEN -> executeLookupOmen(args, nowProvider())
             else -> ToolExecutionOutput(
                 toolName = toolName,
                 summary = "未知工具: $toolName",
@@ -149,33 +180,48 @@ object ToolRegistry {
         }
     }
 
-    private fun executeGetCalendar(args: JsonObject, now: LocalDateTime): ToolExecutionOutput {
+    private fun executeGetCalendar(
+        args: JsonObject,
+        now: LocalDateTime,
+        lateZiRule: LateZiRule
+    ): ToolExecutionOutput {
         val targetDateTime = resolveDateTime(args, now)
-        val snap = LunarCalendar.snapshot(targetDateTime)
+        val snap = LunarCalendar.snapshot(targetDateTime, lateZiRule)
         val resultObj = buildJsonObject {
-            put("solar_date", snap.solarDateText)
-            put("solar_date_iso", targetDateTime.toLocalDate().toString())
+            put("civil_solar_date", snap.solarDateText)
+            put("effective_solar_date", snap.effectiveSolarDateText)
             put("solar_time", snap.solarTimeText)
-            put("weekday", snap.weekdayText)
+            put("weekday", snap.effectiveWeekdayText)
+            put("civil_lunar_short", snap.civilLunarDate.shortText)
             put("lunar_full", snap.lunarDate.fullText)
             put("lunar_year", snap.lunarDate.year)
             put("lunar_month", snap.lunarDate.month)
             put("lunar_day", snap.lunarDate.day)
-            put("lunar_is_leap_month", snap.lunarDate.isLeapMonth)
+            put("day_gan_zhi", snap.dayGanZhi.text)
+            put("day_nayin", snap.dayGanZhi.naYin)
             put("shichen_name", snap.shichen.name)
             put("shichen_number", snap.shichen.number)
             put("shichen_range", snap.shichen.rangeText)
+            put("is_late_zi_hour", snap.isLateZiHour)
+            put("late_zi_rule", snap.lateZiRule.title)
+            if (!snap.lateZiNotice.isNullOrBlank()) {
+                put("late_zi_notice", snap.lateZiNotice)
+            }
         }
         return ToolExecutionOutput(
             toolName = TOOL_GET_CALENDAR,
-            summary = "查询当前时间与农历：${snap.solarDateText} ${snap.weekdayText} · ${snap.lunarDate.shortText} ${snap.shichen.name}",
+            summary = "查询日历：${snap.effectiveSolarDateText} ${snap.effectiveWeekdayText} · ${snap.lunarDate.shortText}（${snap.dayGanZhi.text}日）${snap.shichen.name}",
             jsonResult = resultObj.toString()
         )
     }
 
-    private fun executeCalculateXiaoLiuRen(args: JsonObject, now: LocalDateTime): ToolExecutionOutput {
+    private fun executeCalculateXiaoLiuRen(
+        args: JsonObject,
+        now: LocalDateTime,
+        lateZiRule: LateZiRule
+    ): ToolExecutionOutput {
         val targetDateTime = resolveDateTime(args, now)
-        val snap = LunarCalendar.snapshot(targetDateTime)
+        val snap = LunarCalendar.snapshot(targetDateTime, lateZiRule)
 
         val lunarMonth = args["lunar_month"]?.jsonPrimitive?.intOrNull
         val lunarDay = args["lunar_day"]?.jsonPrimitive?.intOrNull
@@ -189,17 +235,22 @@ object ToolRegistry {
                 shichenNumber = shichenNumber.coerceIn(1, 12)
             )
         } else {
-            XiaoLiuRenCalculator.calculate(targetDateTime)
+            XiaoLiuRenCalculator.calculate(targetDateTime, lateZiRule)
         }
 
+        val yxj = result.yuXiaJi
         val resultObj = buildJsonObject {
-            put("solar_date", result.snapshot.solarDateText)
+            put("civil_solar_date", result.snapshot.solarDateText)
+            put("effective_solar_date", result.snapshot.effectiveSolarDateText)
             put("solar_time", result.snapshot.solarTimeText)
-            put("weekday", result.snapshot.weekdayText)
+            put("weekday", result.snapshot.effectiveWeekdayText)
             put("lunar_date", result.snapshot.lunarDate.fullText)
-            put("lunar_month_num", result.snapshot.lunarDate.month)
-            put("lunar_day_num", result.snapshot.lunarDate.day)
+            put("day_gan_zhi", "${yxj.dayGanZhi.text}（${yxj.dayGanZhi.naYin}）")
             put("shichen", "${result.snapshot.shichen.name}(第${result.snapshot.shichen.number}时辰)")
+            put("is_late_zi_hour", result.snapshot.isLateZiHour)
+            if (!result.snapshot.lateZiNotice.isNullOrBlank()) {
+                put("late_zi_notice", result.snapshot.lateZiNotice)
+            }
             put("gua_lu", result.guaLuText)
             put("month_palace", palaceToJson(result.monthPalace))
             put("day_palace", palaceToJson(result.dayPalace))
@@ -211,6 +262,25 @@ object ToolRegistry {
             }
             putJsonArray("reference_avoid") {
                 result.avoidList.forEach { add(JsonPrimitive(it)) }
+            }
+            put("shichen_table_markdown", result.toShichenTableMarkdown())
+            putJsonArray("hourly_schedule") {
+                result.hourlySchedule.forEach { row ->
+                    add(
+                        buildJsonObject {
+                            put("shichen", row.shichen.branch)
+                            put("time_range", row.shichen.shortRange)
+                            put("palace", row.palace.displayName)
+                            put("six_god_and_response", row.sixGodAndResponse)
+                            put("huang_dao_god", row.huangDao.godName)
+                            put("is_huang_dao", row.huangDao.isAuspicious)
+                            put("is_current", row.isCurrent)
+                            put("star_level", row.starLevel)
+                            put("suitable", row.conciseSuitable)
+                            put("avoid", row.conciseAvoid)
+                        }
+                    )
+                }
             }
             put("response_numbers_text", result.dayPalace.responseNumbersText)
             putJsonArray("response_dates") {
@@ -227,13 +297,56 @@ object ToolRegistry {
                 }
             }
             put("direction_hint", result.directionHint)
+            putJsonObject("yu_xia_ji") {
+                put("wealth_god_direction", yxj.directions.wealthGod)
+                put("joy_god_direction", yxj.directions.joyGod)
+                put("fortune_god_direction", yxj.directions.fortuneGod)
+                put("avoid_ghost_direction", yxj.directions.avoidGhost)
+                put("jian_chu", "${yxj.jianChu.name}（${yxj.jianChu.summary}）")
+                put("mansion", "${yxj.mansion.name}（${if (yxj.mansion.isAuspicious) "吉" else "凶"} · ${yxj.mansion.poemCouple}）")
+                put("peng_zu", yxj.pengZuFull)
+                putJsonArray("auspicious_tags") {
+                    yxj.auspiciousTags.forEach { add(JsonPrimitive(it)) }
+                }
+                putJsonArray("taboo_warnings") {
+                    yxj.tabooWarnings.forEach { add(JsonPrimitive(it)) }
+                }
+            }
         }
 
         return ToolExecutionOutput(
             toolName = TOOL_CALC_XIAOLIUREN,
-            summary = "程序排盘完成：${result.guaLuText}",
+            summary = "程序排盘完成（含全天12时辰与玉匣记择日）：${result.guaLuText}",
             jsonResult = resultObj.toString(),
             xiaoLiuRenResult = result
+        )
+    }
+
+    private fun executeLookupOmen(args: JsonObject, now: LocalDateTime): ToolExecutionOutput {
+        val rawCat = args["category"]?.jsonPrimitive?.content.orEmpty()
+        val category = when {
+            rawCat.contains("眼") -> OmenCategory.EYE_TWITCH
+            rawCat.contains("耳热") || rawCat.contains("烫") -> OmenCategory.EAR_HEAT
+            rawCat.contains("耳鸣") || rawCat.contains("鸣") -> OmenCategory.EAR_RING
+            rawCat.contains("嚏") || rawCat.contains("喷嚏") -> OmenCategory.SNEEZE
+            rawCat.contains("心") -> OmenCategory.HEART_STARTLE
+            rawCat.contains("鹊") || rawCat.contains("鸟") -> OmenCategory.MAGPIE
+            rawCat.contains("面") || rawCat.contains("脸") -> OmenCategory.FACE_HEAT
+            else -> OmenCategory.EYE_TWITCH
+        }
+        val scNum = args["shichen_number"]?.jsonPrimitive?.intOrNull ?: LunarCalendar.getShichen(now.hour).number
+        val sc = LunarCalendar.getShichenByNumber(scNum)
+        val text = YuXiaJiEngine.lookupOmen(category, sc.number)
+        val obj = buildJsonObject {
+            put("category", category.title)
+            put("shichen", "${sc.name}（${sc.rangeText}）")
+            put("original_text", text)
+            put("source", "《绘图全本玉匣记·卷四》")
+        }
+        return ToolExecutionOutput(
+            toolName = TOOL_LOOKUP_OMEN,
+            summary = "查《玉匣记·${category.title}》${sc.name}：$text",
+            jsonResult = obj.toString()
         )
     }
 

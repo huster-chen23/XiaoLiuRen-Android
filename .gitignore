@@ -10,3 +10,5 @@
 .cxx/
 *.jks
 *.keystore
+*.pdf
+docs/玉匣记_全文.md

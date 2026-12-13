@@ -5,6 +5,39 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
+enum class LateZiRule(
+    val code: String,
+    val title: String,
+    val description: String
+) {
+    TRADITIONAL_23(
+        code = "traditional_23",
+        title = "23:00 子初换日（传统主流）",
+        description = "23:00–23:59 晚子时即入次日，如初五 23:14 按初六子时起卦"
+    ),
+    MODERN_00(
+        code = "modern_00",
+        title = "00:00 子正换日（现代习惯）",
+        description = "23:00–23:59 仍按当日农历与日柱起卦，过零点才换次日"
+    );
+
+    companion object {
+        fun fromCode(code: String?): LateZiRule =
+            entries.firstOrNull { it.code == code } ?: TRADITIONAL_23
+    }
+}
+
+data class GanZhi(
+    val index: Int,
+    val stemIndex: Int,
+    val branchIndex: Int,
+    val stem: String,
+    val branch: String,
+    val naYin: String
+) {
+    val text: String get() = "$stem$branch"
+}
+
 data class LunarDate(
     val year: Int,
     val month: Int,
@@ -26,21 +59,33 @@ data class ShichenInfo(
     val number: Int,       // 1..12 (子=1 .. 亥=12)
     val name: String,      // 子时 .. 亥时
     val branch: String,    // 子 .. 亥
-    val rangeText: String  // 23:00-00:59
+    val rangeText: String, // 23:00-00:59
+    val shortRange: String // 23-01 .. 21-23
 )
 
 data class CalendarSnapshot(
     val dateTime: LocalDateTime,
+    val civilDate: LocalDate,
+    val effectiveDate: LocalDate,
     val solarDateText: String,
+    val effectiveSolarDateText: String,
     val solarTimeText: String,
     val weekdayText: String,
+    val effectiveWeekdayText: String,
+    val civilLunarDate: LunarDate,
     val lunarDate: LunarDate,
-    val shichen: ShichenInfo
+    val shichen: ShichenInfo,
+    val dayGanZhi: GanZhi,
+    val monthBranchIndex: Int,
+    val isLateZiHour: Boolean,
+    val lateZiRule: LateZiRule,
+    val lateZiNotice: String?
 )
 
 object LunarCalendar {
 
     private val BASE_SOLAR_DATE: LocalDate = LocalDate.of(1900, 1, 31)
+    private val JIAZI_ANCHOR_DATE: LocalDate = LocalDate.of(2024, 1, 1)
 
     // Standard 1900-2100 Chinese Lunar calendar bitmask table
     // Bits 0..3: leap month (0 if none); Bits 4..15: months 12..1 (1=30 days, 0=29 days); Bit 16: leap month days (1=30, 0=29)
@@ -68,9 +113,17 @@ object LunarCalendar {
         0x0d520
     )
 
-    private val STEMS = arrayOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
-    private val BRANCHES = arrayOf("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
+    val STEMS = arrayOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
+    val BRANCHES = arrayOf("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
     private val ZODIACS = arrayOf("鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪")
+    private val NAYIN_30 = arrayOf(
+        "海中金", "炉中火", "大林木", "路旁土", "剑锋金",
+        "山头火", "涧下水", "城头土", "白蜡金", "杨柳木",
+        "泉中水", "屋上土", "霹雳火", "松柏木", "长流水",
+        "沙中金", "山下火", "平地木", "壁上土", "金箔金",
+        "覆灯火", "天河水", "大驿土", "钗钏金", "桑柘木",
+        "大溪水", "沙中土", "天上火", "石榴木", "大海水"
+    )
     private val LUNAR_MONTHS = arrayOf(
         "正月", "二月", "三月", "四月", "五月", "六月",
         "七月", "八月", "九月", "十月", "冬月", "腊月"
@@ -78,19 +131,19 @@ object LunarCalendar {
     private val DAY_PREFIX = arrayOf("初", "十", "廿", "三")
     private val DAY_DIGITS = arrayOf("十", "一", "二", "三", "四", "五", "六", "七", "八", "九")
 
-    private val SHICHEN_LIST = listOf(
-        ShichenInfo(1, "子时", "子", "23:00-00:59"),
-        ShichenInfo(2, "丑时", "丑", "01:00-02:59"),
-        ShichenInfo(3, "寅时", "寅", "03:00-04:59"),
-        ShichenInfo(4, "卯时", "卯", "05:00-06:59"),
-        ShichenInfo(5, "辰时", "辰", "07:00-08:59"),
-        ShichenInfo(6, "巳时", "巳", "09:00-10:59"),
-        ShichenInfo(7, "午时", "午", "11:00-12:59"),
-        ShichenInfo(8, "未时", "未", "13:00-14:59"),
-        ShichenInfo(9, "申时", "申", "15:00-16:59"),
-        ShichenInfo(10, "酉时", "酉", "17:00-18:59"),
-        ShichenInfo(11, "戌时", "戌", "19:00-20:59"),
-        ShichenInfo(12, "亥时", "亥", "21:00-22:59")
+    val ALL_SHICHEN: List<ShichenInfo> = listOf(
+        ShichenInfo(1, "子时", "子", "23:00-00:59", "23-01"),
+        ShichenInfo(2, "丑时", "丑", "01:00-02:59", "01-03"),
+        ShichenInfo(3, "寅时", "寅", "03:00-04:59", "03-05"),
+        ShichenInfo(4, "卯时", "卯", "05:00-06:59", "05-07"),
+        ShichenInfo(5, "辰时", "辰", "07:00-08:59", "07-09"),
+        ShichenInfo(6, "巳时", "巳", "09:00-10:59", "09-11"),
+        ShichenInfo(7, "午时", "午", "11:00-12:59", "11-13"),
+        ShichenInfo(8, "未时", "未", "13:00-14:59", "13-15"),
+        ShichenInfo(9, "申时", "申", "15:00-16:59", "15-17"),
+        ShichenInfo(10, "酉时", "酉", "17:00-18:59", "17-19"),
+        ShichenInfo(11, "戌时", "戌", "19:00-20:59", "19-21"),
+        ShichenInfo(12, "亥时", "亥", "21:00-22:59", "21-23")
     )
 
     private fun leapMonth(year: Int): Int = LUNAR_INFO[year - 1900] and 0xf
@@ -169,6 +222,21 @@ object LunarCalendar {
         )
     }
 
+    fun dayGanZhi(solarDate: LocalDate): GanZhi {
+        val diff = ChronoUnit.DAYS.between(JIAZI_ANCHOR_DATE, solarDate)
+        val idx = (((diff % 60) + 60) % 60).toInt()
+        val stemIdx = idx % 10
+        val branchIdx = idx % 12
+        return GanZhi(
+            index = idx,
+            stemIndex = stemIdx,
+            branchIndex = branchIdx,
+            stem = STEMS[stemIdx],
+            branch = BRANCHES[branchIdx],
+            naYin = NAYIN_30[idx / 2]
+        )
+    }
+
     private fun formatLunarDay(day: Int): String = when (day) {
         10 -> "初十"
         20 -> "二十"
@@ -179,12 +247,12 @@ object LunarCalendar {
     fun getShichen(hour24: Int): ShichenInfo {
         val h = ((hour24 % 24) + 24) % 24
         val idx = ((h + 1) / 2) % 12
-        return SHICHEN_LIST[idx]
+        return ALL_SHICHEN[idx]
     }
 
     fun getShichenByNumber(number: Int): ShichenInfo {
         val clamped = ((number - 1) % 12 + 12) % 12
-        return SHICHEN_LIST[clamped]
+        return ALL_SHICHEN[clamped]
     }
 
     fun weekdayText(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
@@ -197,26 +265,55 @@ object LunarCalendar {
         DayOfWeek.SUNDAY -> "周日"
     }
 
-    fun snapshot(dateTime: LocalDateTime = LocalDateTime.now()): CalendarSnapshot {
-        val lunar = toLunar(dateTime.toLocalDate())
+    fun formatSolarDate(date: LocalDate): String =
+        "%04d年%02d月%02d日".format(date.year, date.monthValue, date.dayOfMonth)
+
+    fun snapshot(
+        dateTime: LocalDateTime = LocalDateTime.now(),
+        lateZiRule: LateZiRule = LateZiRule.TRADITIONAL_23
+    ): CalendarSnapshot {
+        val civilDate = dateTime.toLocalDate()
+        val isLateZi = dateTime.hour == 23
+        val effectiveDate = if (isLateZi && lateZiRule == LateZiRule.TRADITIONAL_23) {
+            civilDate.plusDays(1)
+        } else {
+            civilDate
+        }
+        val civilLunar = toLunar(civilDate)
+        val effectiveLunar = if (effectiveDate == civilDate) civilLunar else toLunar(effectiveDate)
         val shichen = getShichen(dateTime.hour)
-        val solarDateText = "%04d年%02d月%02d日".format(
-            dateTime.year,
-            dateTime.monthValue,
-            dateTime.dayOfMonth
-        )
-        val solarTimeText = "%02d:%02d:%02d".format(
-            dateTime.hour,
-            dateTime.minute,
-            dateTime.second
-        )
+        val ganZhi = dayGanZhi(effectiveDate)
+        val monthBranchIndex = (effectiveLunar.month + 1) % 12
+
+        val lateZiNotice = when {
+            isLateZi && lateZiRule == LateZiRule.TRADITIONAL_23 ->
+                "当前处于晚子时（23:00–23:59），已按传统「子初换日」入次日起盘：公历为${formatSolarDate(civilDate)}（${civilLunar.shortText}），实际起盘日为 ${effectiveLunar.shortText}（${ganZhi.text}日·子时）。"
+            isLateZi && lateZiRule == LateZiRule.MODERN_00 ->
+                "当前处于晚子时（23:00–23:59），已按设置「零点换日」沿用当日 ${effectiveLunar.shortText}（${ganZhi.text}日·子时）起盘。"
+            else -> null
+        }
+
         return CalendarSnapshot(
             dateTime = dateTime,
-            solarDateText = solarDateText,
-            solarTimeText = solarTimeText,
-            weekdayText = weekdayText(dateTime.dayOfWeek),
-            lunarDate = lunar,
-            shichen = shichen
+            civilDate = civilDate,
+            effectiveDate = effectiveDate,
+            solarDateText = formatSolarDate(civilDate),
+            effectiveSolarDateText = formatSolarDate(effectiveDate),
+            solarTimeText = "%02d:%02d:%02d".format(
+                dateTime.hour,
+                dateTime.minute,
+                dateTime.second
+            ),
+            weekdayText = weekdayText(civilDate.dayOfWeek),
+            effectiveWeekdayText = weekdayText(effectiveDate.dayOfWeek),
+            civilLunarDate = civilLunar,
+            lunarDate = effectiveLunar,
+            shichen = shichen,
+            dayGanZhi = ganZhi,
+            monthBranchIndex = monthBranchIndex,
+            isLateZiHour = isLateZi,
+            lateZiRule = lateZiRule,
+            lateZiNotice = lateZiNotice
         )
     }
 }

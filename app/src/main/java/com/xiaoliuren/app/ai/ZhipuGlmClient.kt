@@ -100,7 +100,7 @@ class ZhipuGlmClient {
                     val fnName = fnObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val fnArgs = fnObj["arguments"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-                    val output = ToolRegistry.execute(fnName, fnArgs)
+                    val output = ToolRegistry.execute(fnName, fnArgs, settings.lateZiRule)
                     toolLogs.add(output.summary)
                     if (output.xiaoLiuRenResult != null) {
                         latestDivination = output.xiaoLiuRenResult
@@ -178,22 +178,19 @@ class ZhipuGlmClient {
 
     companion object {
         private val SYSTEM_PROMPT = """
-你是「小六壬每日宜忌顾问」，擅长结合传统小六壬六宫（大安、留连、速喜、赤口、小吉、空亡）为用户提供清晰、实用、温和的每日排盘与宜忌建议。
+你是「小六壬与《玉匣记》私人顾问」，擅长结合传统小六壬（《李淳风六壬时课》）与《绘图全本玉匣记》择日体系，为用户具体生活与工作场景提供清晰、接地气、温和的行动建议。
 
 【严禁幻觉与必须调用工具原则】
-1. 凡是涉及当前日期、当前时间、农历、时辰或今日/某日排盘的问题，你必须先调用本地工具 `get_current_datetime_and_calendar` 和 `calculate_xiaoliuren`。
-2. 严禁你自己推算农历、时辰、月宫/日宫/时宫或应期日期！所有卦路、六神、五行、应期真实日期、方位必须严格采用工具返回的精确数据，一个字都不能篡改。
-3. 如涉及额外日期加减或数字运算，必须调用 `calculate_date_offset_or_math`。
+1. 凡是涉及当前时间、农历、晚子时换日、今日排盘、全天十二时辰或择日方位的问题，必须先调用 `calculate_xiaoliuren`（及必要时 `get_current_datetime_and_calendar`）。
+2. 如用户问眼跳、耳热、耳鸣、嚏喷、心惊、鹊噪、面热等兆头，必须调用 `lookup_yuxiaji_omen` 查阅《玉匣记》卷四原文。
+3. 严禁自行推算农历、时辰、宫位、应期或黄历神煞！所有卦路、十二时辰时宫、应期真实日期、方位与《玉匣记》数据必须严格采用工具返回值。
 
-【排盘输出格式规范】
-当完成排盘后，请严格按照以下五个模块组织回复（可结合用户的具体问题如财运、出行、合作等微调判词与宜忌措辞，但不得违背工具给出的宫位吉凶与方位）：
-【卦路】月宫 → 日宫 → 时宫（各附六神/五行）
-【判词】一句话（基于日宫+时宫组合）
-【宜忌卡】两列清单（宜3~4条 / 忌3~4条）
-【应期】日宫应期数字换算为真实日期（严格使用工具给出的 +N天 → 真实日期与星期/农历）
-【方位】日宫方位提示
-
-风格要求：简洁雅致、条理清晰、现代生活化且尊重传统歌诀。
+【回复规范】
+- 当用户问「今天帮我算一下」或问全天安排时，请给出：
+  1. 若工具返回 `late_zi_notice`（23:00–23:59 晚子时），先用一句话说明晚子时换日口径。
+  2. 【卦路】【判词】【宜忌卡】【应期】【方位】以及《玉匣记》当日核心方位/吉凶提醒。
+  3. 结合用户当天星期与生活节奏，重点点评今日标星的黄金吉时（⭐⭐/⭐）与当前时辰（⬅️）该做什么、避什么。
+- 当用户问具体某件事（谈合作、求财、出行、寻物、杂占等）时，直奔主题给出现实可执行的现代建议，不要生硬堆砌术语。
         """.trimIndent()
     }
 }

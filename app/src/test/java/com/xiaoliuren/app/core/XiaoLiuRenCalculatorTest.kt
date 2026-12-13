@@ -84,9 +84,70 @@ class XiaoLiuRenCalculatorTest {
         val divOut = ToolRegistry.execute(ToolRegistry.TOOL_CALC_XIAOLIUREN, "{}") { fixedNow }
         assertNotNull(divOut.xiaoLiuRenResult)
         assertTrue(divOut.jsonResult.contains("gua_lu"))
+        assertTrue(divOut.jsonResult.contains("hourly_schedule"))
+        assertTrue(divOut.jsonResult.contains("yu_xia_ji"))
         assertTrue(divOut.jsonResult.contains("response_dates"))
+
+        val omenOut = ToolRegistry.execute(
+            ToolRegistry.TOOL_LOOKUP_OMEN,
+            """{"category":"眼跳","shichen_number":1}"""
+        ) { fixedNow }
+        assertTrue(omenOut.jsonResult.contains("左有贵人"))
 
         assertEquals(2.0, SafeExpressionEvaluator.evaluate("(3 + 12 - 1) % 6"), 1e-6)
         assertEquals(14.0, SafeExpressionEvaluator.evaluate("2 + 3 * 4"), 1e-6)
+    }
+
+    @Test
+    fun lateZiHourAdvancesDateUnderTraditionalRule() {
+        val lateZi = LocalDateTime.of(2026, 12, 13, 23, 14) // 2026-12-13=农历十一月初五，晚子时
+
+        val trad = XiaoLiuRenCalculator.calculate(lateZi, LateZiRule.TRADITIONAL_23)
+        assertTrue(trad.snapshot.isLateZiHour)
+        assertEquals(LocalDate.of(2026, 12, 13), trad.snapshot.civilDate)
+        assertEquals(LocalDate.of(2026, 12, 14), trad.snapshot.effectiveDate)
+        assertEquals(5, trad.snapshot.civilLunarDate.day)
+        assertEquals(6, trad.snapshot.lunarDate.day) // 传统交子换日入初六
+        assertEquals(1, trad.snapshot.shichen.number)
+        assertNotNull(trad.snapshot.lateZiNotice)
+
+        val modern = XiaoLiuRenCalculator.calculate(lateZi, LateZiRule.MODERN_00)
+        assertEquals(LocalDate.of(2026, 12, 13), modern.snapshot.effectiveDate)
+        assertEquals(5, modern.snapshot.lunarDate.day)
+    }
+
+    @Test
+    fun twelveShichenScheduleAndYuXiaJiEngineAreExact() {
+        assertEquals("甲子", LunarCalendar.dayGanZhi(LocalDate.of(2024, 1, 1)).text)
+        assertEquals("甲戌", LunarCalendar.dayGanZhi(LocalDate.of(1900, 1, 1)).text)
+
+        val res = XiaoLiuRenCalculator.calculate(LocalDateTime.of(2026, 12, 13, 8, 30))
+        assertEquals(12, res.hourlySchedule.size)
+        assertEquals(1, res.hourlySchedule.count { it.isCurrent })
+        assertEquals("辰", res.hourlySchedule.first { it.isCurrent }.shichen.branch)
+
+        // Verify YuXiaJi 6 auspicious & 6 inauspicious HuangDao hours every day
+        assertEquals(6, res.yuXiaJi.huangDaoHours.count { it.isAuspicious })
+
+        // Verify 28 Mansions cover all 28 unique mansions over 28 consecutive days
+        val seen = (0L until 28L).map { offset ->
+            val d = LocalDate.of(2026, 1, 1).plusDays(offset)
+            val gz = LunarCalendar.dayGanZhi(d)
+            YuXiaJiEngine.mansion(gz.branchIndex, d.dayOfWeek).name
+        }.toSet()
+        assertEquals(28, seen.size)
+
+        // Verify God directions on 甲日 (stemIndex=0)
+        val dirs = YuXiaJiEngine.godDirections(0)
+        assertEquals("东北方", dirs.wealthGod)
+        assertEquals("东北方(艮)", dirs.joyGod)
+        assertEquals("东南方", dirs.fortuneGod)
+        assertEquals("东南方", dirs.avoidGhost)
+
+        // Verify YueJi taboo on 农历初五 (2026-12-13 daytime)
+        assertTrue(res.yuXiaJi.tabooWarnings.any { it.contains("月忌日") })
+
+        // Verify Vol.4 Omen lookup
+        assertEquals("左有贵人，右有酒食", YuXiaJiEngine.lookupOmen(OmenCategory.EYE_TWITCH, 1))
     }
 }
