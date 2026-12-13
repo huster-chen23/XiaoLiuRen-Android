@@ -1,8 +1,12 @@
 param(
     [int]$DurationHours = 8,
     [int]$IntervalMinutes = 60,
-    [string]$ProjectRoot = "C:\Users\z50012790\Desktop\小生\XiaoLiuRenApp"
+    [string]$ProjectRoot = ""
 )
+
+if ([string]::IsNullOrWhiteSpace($ProjectRoot)) {
+    $ProjectRoot = Split-Path -Parent $PSScriptRoot
+}
 
 $ErrorActionPreference = "Continue"
 $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"
