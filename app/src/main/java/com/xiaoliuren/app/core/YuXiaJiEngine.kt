@@ -40,10 +40,14 @@ data class YuXiaJiDailyInfo(
     val pengZuGan: String,
     val pengZuZhi: String,
     val pengZuPlainFull: String,
-    val clashText: String,       // 如 冲龙(辰) · 煞北
-    val dayNobleText: String,    // 卷三《起日贵人歌》
-    val nightNobleText: String,  // 卷三《起夜贵人歌》
-    val joyGodMood: String,      // 卷三《喜神喜怒歌》
+    val clashText: String,         // 如 冲龙(辰) · 煞北
+    val dayNobleText: String,      // 卷三《起日贵人歌》
+    val nightNobleText: String,    // 卷三《起夜贵人歌》
+    val joyGodMood: String,        // 卷三《喜神喜怒歌》
+    val renShenLocation: String,   // 卷二 p.99《人神所在日》
+    val taiBaiDirection: String,   // 卷三 p.164《太白日游之方》
+    val heShenDirection: String,   // 卷二 p.108《鹤神日游方》
+    val festivalOrZhai: List<String>, // 卷一《三元五腊诸佛神圣圣诞》&《准提十斋日》
     val auspiciousTags: List<String>,
     val tabooWarnings: List<String>,
     val huangDaoHours: List<HuangDaoHourInfo>
@@ -418,6 +422,85 @@ object YuXiaJiEngine {
         return lunarDay >= startDay && (lunarDay - startDay) % 6 == 0
     }
 
+    // 卷二 p.99《人神所在日》（初一至三十每日人体经气所聚部位，传统提示避针灸磕碰）
+    private val REN_SHEN_30 = arrayOf(
+        "足大趾", "外踝", "股内", "腰", "口", "手", "内踝", "腕", "尻", "腰背",
+        "鼻柱", "发际", "牙齿", "胃脘", "遍身", "胸", "气冲", "股内", "足", "内踝",
+        "足小趾", "外踝", "肝及足", "手阳明", "足阳明", "胸", "膝", "阴", "膝胫", "足"
+    )
+
+    // 卷三 p.164《太白日游之方》（初一至三十）
+    private val TAIBAI_10 = arrayOf(
+        "正东", "东南", "正南", "西南", "正西", "西北", "正北", "东北", "中央", "在天(百无禁忌)"
+    )
+
+    // 卷二 p.108《鹤神日游方》（按六十甲子周期推算）
+    private fun heShenDirection(ganZhiIdx: Int): String = when (ganZhiIdx) {
+        in 40..55 -> "在天上（百无禁忌，大吉）" // 甲辰至己未16日在天
+        in 56..59, in 0..1 -> "东北方(艮)"
+        in 2..6 -> "正东方(震)"
+        in 7..12 -> "东南方(巽)"
+        in 13..17 -> "正南方(离)"
+        in 18..23 -> "西南方(坤)"
+        in 24..28 -> "正西方(兑)"
+        in 29..34 -> "西北方(乾)"
+        else -> "正北方(坎)"
+    }
+
+    // 卷一 p.50《准提十斋日》
+    private val TEN_ZHAI_DAYS = setOf(1, 8, 14, 15, 18, 23, 24, 28, 29, 30)
+
+    // 卷一 p.23-38《三元五腊诸佛神圣圣诞日期》代表节俗
+    private val TRADITIONAL_FEASTS = mapOf(
+        (1 to 1) to "元旦 · 弥勒佛圣诞 · 天腊之辰",
+        (1 to 5) to "迎五路财神日",
+        (1 to 9) to "玉皇上帝圣诞",
+        (1 to 15) to "上元节 · 天官赐福圣诞",
+        (2 to 2) to "福德正神土地圣诞（龙抬头）",
+        (2 to 15) to "太上老君圣诞",
+        (2 to 19) to "观世音菩萨圣诞",
+        (3 to 3) to "玄天上帝圣诞（上巳节）",
+        (3 to 15) to "玄坛赵元帅（财神）圣诞",
+        (3 to 23) to "天后妈祖圣诞",
+        (4 to 8) to "释迦牟尼佛圣诞（浴佛节）",
+        (4 to 14) to "吕纯阳祖师圣诞",
+        (5 to 5) to "端午地腊 · 温元帅圣诞",
+        (6 to 19) to "观世音菩萨成道日",
+        (6 to 24) to "关圣帝君圣诞",
+        (7 to 7) to "道德腊 · 七夕魁星诞",
+        (7 to 15) to "中元节 · 地官赦罪圣诞",
+        (7 to 30) to "地藏王菩萨圣诞",
+        (8 to 15) to "中秋 · 太阴朝元之辰",
+        (9 to 9) to "重阳节 · 斗姆元君圣诞",
+        (9 to 19) to "观世音菩萨出家日",
+        (10 to 1) to "民岁腊 · 寒衣节",
+        (10 to 15) to "下元节 · 水官解厄圣诞",
+        (11 to 17) to "阿弥陀佛圣诞",
+        (12 to 8) to "腊八 · 王侯腊 · 佛成道日",
+        (12 to 23) to "祭灶日 · 司命灶君朝天"
+    )
+
+    // 卷二 p.89-92 更多吉凶神煞
+    private val TIAN_CHENG = arrayOf("未", "酉", "亥", "丑", "卯", "巳", "未", "酉", "亥", "丑", "卯", "巳")
+    private val DI_CAI = arrayOf("巳", "未", "酉", "亥", "丑", "卯", "巳", "未", "酉", "亥", "丑", "卯")
+    private val TIAN_EN = setOf("甲子", "乙丑", "丙寅", "丁卯", "戊辰", "己卯", "庚辰", "辛巳", "壬午", "癸未", "己酉", "庚戌", "辛亥", "壬子", "癸丑")
+    private val YUE_EN = arrayOf("丙", "丁", "庚", "己", "戊", "辛", "壬", "癸", "庚", "乙", "甲", "辛")
+    private val WANG_WANG_DAYS = arrayOf(7, 14, 21, 8, 16, 24, 9, 18, 27, 10, 20, 30)
+    private val FOUR_UNLUCKY_DAYS = setOf(4, 7, 16, 19, 28)
+
+    private fun isDaHongSha(m: Int, branch: String): Boolean = when {
+        m in listOf(1, 4, 7, 10) -> branch in setOf("戌", "子")
+        m in listOf(2, 5, 8, 11) -> branch in setOf("辰", "巳")
+        else -> branch in setOf("午", "未")
+    }
+
+    private fun isDaKongWang(m: Int, d: Int): Boolean {
+        val start = when (m % 6) {
+            1 -> 6; 2 -> 5; 3 -> 4; 4 -> 3; 5 -> 2; else -> 1
+        }
+        return d >= start && (d - start) % 8 == 0
+    }
+
     fun evaluate(snapshot: CalendarSnapshot): YuXiaJiDailyInfo {
         val gz = snapshot.dayGanZhi
         val m = snapshot.lunarDate.month.coerceIn(1, 12)
@@ -431,7 +514,16 @@ object YuXiaJiEngine {
         if (gz.stem == YUE_DE_HE[mIdx]) auspicious.add("月德合（温和顺遂）")
         if (gz.branch == TIAN_XI[mIdx]) auspicious.add("天喜日（喜庆和合）")
         if (gz.branch == TIAN_FU[mIdx]) auspicious.add("天富日（百事吉）")
+        if (gz.branch == TIAN_CHENG[mIdx]) auspicious.add("天成日（宜进用成事）")
         if (gz.branch == YUE_CAI[mIdx]) auspicious.add("月财日（宜开市理财）")
+        if (gz.branch == DI_CAI[mIdx]) auspicious.add("地财日（宜入财纳库）")
+        if (gz.text in TIAN_EN) auspicious.add("天恩吉日（上吉得惠）")
+        if (gz.stem == YUE_EN[mIdx]) auspicious.add("月恩吉日（利拜访求成）")
+        val isTianGui = (m in 1..3 && gz.stem in setOf("甲", "乙")) ||
+            (m in 4..6 && gz.stem in setOf("丙", "丁")) ||
+            (m in 7..9 && gz.stem in setOf("庚", "辛")) ||
+            (m in 10..12 && gz.stem in setOf("壬", "癸"))
+        if (isTianGui) auspicious.add("天贵日（贵人照临、百事吉）")
         val isTianShe = (m in 1..3 && gz.text == "戊寅") ||
             (m in 4..6 && gz.text == "甲午") ||
             (m in 7..9 && gz.text == "戊申") ||
@@ -448,6 +540,18 @@ object YuXiaJiEngine {
         if (isChiKouTabooDay(m, d)) {
             warnings.add("玉匣赤口日（忌争执交易、防口舌是非）")
         }
+        if (isDaKongWang(m, d)) {
+            warnings.add("大空亡日（卷二提示忌经商大额出入财物）")
+        }
+        if (isDaHongSha(m, gz.branch)) {
+            warnings.add("大红砂日（忌动土起造与仓促嫁娶）")
+        }
+        if (d == WANG_WANG_DAYS[mIdx]) {
+            warnings.add("往亡日（忌长途远行与贸然赴任）")
+        }
+        if (d in FOUR_UNLUCKY_DAYS) {
+            warnings.add("四不祥日（传统提示上官履新宜缓一步）")
+        }
         if (gz.text in SHI_E_DA_BAI) {
             warnings.add("十恶大败日（无禄空耗之象，大额投资与签重约宜慎重）")
         }
@@ -455,10 +559,15 @@ object YuXiaJiEngine {
             warnings.add("探病忌日（${gz.text}日，原书提示忌探病问疾）")
         }
 
+        val feasts = mutableListOf<String>()
+        TRADITIONAL_FEASTS[m to d]?.let { feasts.add("传统神诞节俗：$it") }
+        if (d in TEN_ZHAI_DAYS) {
+            feasts.add("准提十斋日（卷一：宜清心素食、少烦躁）")
+        }
+
         val jc = jianChu(snapshot.monthBranchIndex, gz.branchIndex)
         val dirs = godDirections(gz.stemIndex)
         val man = mansion(gz.branchIndex, snapshot.effectiveDate.dayOfWeek)
-
         val pengZuPlainFull = "${PENGZU_STEMS_PLAIN[gz.stemIndex]}；${PENGZU_BRANCHES_PLAIN[gz.branchIndex]}；${jc.pengZuPlain}。"
 
         return YuXiaJiDailyInfo(
@@ -473,6 +582,10 @@ object YuXiaJiEngine {
             dayNobleText = dayNoble(gz.stemIndex),
             nightNobleText = nightNoble(gz.stemIndex),
             joyGodMood = joyGodMood(gz.stemIndex),
+            renShenLocation = "在「${REN_SHEN_30[d - 1]}」（卷二提示：传统保健宜护此部位）",
+            taiBaiDirection = TAIBAI_10[(d - 1) % 10],
+            heShenDirection = heShenDirection(gz.index),
+            festivalOrZhai = feasts,
             auspiciousTags = auspicious,
             tabooWarnings = warnings,
             huangDaoHours = huangDaoHours(gz.branchIndex)

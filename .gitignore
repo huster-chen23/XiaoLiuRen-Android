@@ -12,3 +12,5 @@
 *.keystore
 *.pdf
 docs/玉匣记_全文.md
+scripts/monitor_8h.log
+scripts/monitor_heartbeat.json

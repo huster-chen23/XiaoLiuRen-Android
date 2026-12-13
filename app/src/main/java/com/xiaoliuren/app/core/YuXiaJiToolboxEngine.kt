@@ -95,6 +95,48 @@ enum class AuspiciousGoal(
         setOf("甲子", "丙午", "丙辰", "壬午", "庚子", "庚午", "壬子", "乙丑", "庚寅", "辛卯"),
         setOf("定", "成", "开", "满"),
         "趣味彩蛋！《玉匣记·相猫法》云：「猫儿身短最为良，眼用金银尾用长，面似虎威声振喊」。"
+    ),
+    COMMERCE_TRADE(
+        "商贸 / 进货",
+        "商贾兴贩吉日",
+        setOf("己卯", "丙戌", "壬寅", "丁未", "己酉", "甲寅", "甲子", "庚午", "壬午", "辛酉"),
+        setOf("成", "开", "满"),
+        "宜商业采购、铺货谈渠、跨境贸易与外地跑单，取成开满三吉气。"
+    ),
+    LEND_INVEST(
+        "放贷 / 投资",
+        "出财放债吉日",
+        setOf("丁丑", "乙酉", "庚辰", "辛亥", "乙卯", "辛酉", "庚午", "己巳"),
+        setOf("满", "成", "收", "定"),
+        "宜审慎做资金出借、定投或资产配置；原书注忌天贼、伏断、大空亡日。"
+    ),
+    GROUND_BEAM(
+        "动土 / 上梁",
+        "动土开基 · 上梁吉日",
+        setOf("甲子", "乙丑", "丙寅", "丁卯", "戊辰", "己巳", "庚午", "辛未", "甲戌", "乙亥", "丙子", "戊寅", "庚寅", "壬辰", "甲午", "庚子", "癸卯", "甲寅"),
+        setOf("定", "成", "开", "危"),
+        "宜开工动土、封顶上梁；卷二注忌大红砂日与上梁忌宿（角亢奎娄牛星等）。"
+    ),
+    KITCHEN_STOVE(
+        "安灶 / 修厨",
+        "作灶 · 修作厨房吉日",
+        setOf("甲子", "乙丑", "丙寅", "戊辰", "己巳", "庚午", "壬申", "甲戌", "丁丑", "己卯", "庚辰", "壬午", "癸未", "甲申", "庚寅", "辛卯", "丙午", "壬子"),
+        setOf("定", "成", "开", "满"),
+        "宜安装厨具、改装厨房灶台；彭祖百忌提示丙日不宜修灶。"
+    ),
+    PRAY_BLESSING(
+        "祈福 / 还愿",
+        "许真君《玉匣记》作福吉日",
+        setOf("甲子", "乙丑", "丁卯", "戊辰", "己巳", "壬申", "己卯", "庚辰", "甲申", "乙酉", "丙戌", "丁亥", "戊子", "己丑"),
+        setOf("定", "成", "开", "除"),
+        "源自卷一开篇《许真君玉匣记日期》：诸神在地或降临人间之日，祈福还愿最吉。"
+    ),
+    HAIRCUT_GROOM(
+        "理发 / 冠带",
+        "冠带 · 剃头整容吉日",
+        setOf("甲子", "丙寅", "丁卯", "戊辰", "辛未", "壬申", "丙子", "戊寅", "壬午", "丙戌", "辛卯", "壬辰", "癸卯", "甲辰", "乙巳", "丙午", "甲寅", "辛酉"),
+        setOf("定", "成", "开", "除"),
+        "宜理发换造型、添置新衣、拍形象照；彭祖百忌提示「丁不剃头」宜避丁日。"
     )
 }
 
@@ -106,6 +148,7 @@ data class AuspiciousDayCandidate(
     val dayGanZhi: String,
     val jianChuName: String,
     val xiaoLiuRenDayPalace: String,
+    val clashText: String,
     val score: Int,
     val reasons: List<String>
 )
@@ -116,12 +159,17 @@ object AuspiciousDayFinder {
         goal: AuspiciousGoal,
         startDate: LocalDate = LocalDate.now(),
         scanDays: Int = 30,
-        limit: Int = 8
+        limit: Int = 10,
+        avoidZodiacIndex: Int? = null
     ): List<AuspiciousDayCandidate> {
         val candidates = mutableListOf<AuspiciousDayCandidate>()
         for (offset in 0 until scanDays) {
             val d = startDate.plusDays(offset.toLong())
             val snap = LunarCalendar.snapshot(d.atTime(12, 0), LateZiRule.MODERN_00)
+            // If user selected their own zodiac, skip days whose branch clashes with their zodiac!
+            if (avoidZodiacIndex != null && ((snap.dayGanZhi.branchIndex + 6) % 12) == avoidZodiacIndex) {
+                continue
+            }
             val yxj = YuXiaJiEngine.evaluate(snap)
             val xlr = XiaoLiuRenCalculator.calculate(d.atTime(12, 0), LateZiRule.MODERN_00, false)
 
@@ -142,7 +190,7 @@ object AuspiciousDayFinder {
             }
             if (yxj.auspiciousTags.isNotEmpty()) {
                 score += 10
-                reasons.add("吉神：${yxj.auspiciousTags.first().substringBefore("（")}")
+                reasons.add("吉神：${yxj.auspiciousTags.take(2).joinToString("·") { it.substringBefore("（") }}")
             }
             if (xlr.dayPalace.isAuspicious) {
                 score += 8
@@ -152,17 +200,20 @@ object AuspiciousDayFinder {
                 score += 5
             }
 
-            // Penalties for major taboos
             if (yxj.tabooWarnings.any { it.contains("杨公忌") }) score -= 45
             if (yxj.tabooWarnings.any { it.contains("十恶大败") }) score -= 25
             if (yxj.tabooWarnings.any { it.contains("月忌日") }) score -= 18
             if (yxj.tabooWarnings.any { it.contains("赤口日") }) score -= 15
+            if (yxj.tabooWarnings.any { it.contains("大空亡") }) score -= 16
+            if (yxj.tabooWarnings.any { it.contains("大红砂") } && goal in setOf(AuspiciousGoal.GROUND_BEAM, AuspiciousGoal.MARRIAGE)) score -= 25
             if (yxj.jianChu.name == "破" && goal != AuspiciousGoal.MEDICAL) score -= 25
             if (yxj.jianChu.name == "闭") score -= 20
             if (goal == AuspiciousGoal.MARRIAGE && snap.dayGanZhi.branch == "亥") score -= 20
             if (goal == AuspiciousGoal.RENOVATE_BED && snap.dayGanZhi.branch == "申") score -= 20
+            if (goal == AuspiciousGoal.KITCHEN_STOVE && snap.dayGanZhi.stem == "丙") score -= 20
+            if (goal == AuspiciousGoal.HAIRCUT_GROOM && snap.dayGanZhi.stem == "丁") score -= 20
 
-            if (score >= 72) {
+            if (score >= 70) {
                 candidates.add(
                     AuspiciousDayCandidate(
                         solarDate = d,
@@ -172,6 +223,7 @@ object AuspiciousDayFinder {
                         dayGanZhi = snap.dayGanZhi.text,
                         jianChuName = yxj.jianChu.name,
                         xiaoLiuRenDayPalace = xlr.dayPalace.displayName,
+                        clashText = yxj.clashText,
                         score = score.coerceAtMost(99),
                         reasons = reasons.ifEmpty { listOf("整体平稳无大忌") }
                     )
@@ -286,9 +338,12 @@ object NineStarsFateEngine {
             star = STARS.getValue(starKey)
         )
     }
+
+    fun nineYearTimeline(birthYear: Int, isMale: Boolean, startYear: Int = LocalDate.now().year): List<NineStarResult> =
+        (0 until 9).map { offset -> calculate(birthYear, isMale, startYear + offset) }
 }
 
-// ==================== 3. 属相配婚与冲合（卷三 p.153-160） ====================
+// ==================== 3. 属相配婚与冲合（卷三 p.153-165） ====================
 
 data class ZodiacMatchResult(
     val maleZodiac: String,
@@ -298,6 +353,9 @@ data class ZodiacMatchResult(
     val classicBasis: String,
     val brideBestMonths: String,
     val brideGoodMonths: String,
+    val avoidGuestZodiacs: String,
+    val carriageDirection: String,
+    val bedPlacement: String,
     val plainAdvice: String
 )
 
@@ -372,6 +430,21 @@ object ZodiacMatchEngine {
             )
         }
 
+        // 卷三 p.164《娶送女客忌三相》：申子辰忌蛇鸡牛，巳酉丑忌虎马狗，寅午戌忌猪兔羊，亥卯未忌鼠龙猴
+        val avoidGuests = when (f % 4) {
+            0 -> "蛇、鸡、牛（申子辰年女命）"
+            1 -> "虎、马、狗（巳酉丑年女命）"
+            2 -> "猪、兔、羊（寅午戌年女命）"
+            else -> "鼠、龙、猴（亥卯未年女命）"
+        }
+        // 卷三 p.165《上下车轿方》&《安床坐帐方》
+        val (carriage, bed) = when (f) {
+            2, 3, 4 -> "上下车宜面向东南方（辰龙位）" to "堂房西间 / 南房东间，坐南向北(丙向壬)"
+            5, 6, 7 -> "上下车宜面向正北方" to "东房北间 / 西房南间，坐西向东(庚向甲)"
+            8, 9, 10 -> "上下车宜面向正东方" to "堂房西间 / 南房东间，坐北向南(壬向丙)"
+            else -> "上下车宜面向正南方" to "东房北间 / 西房南间，坐东向西(甲向庚)"
+        }
+
         return ZodiacMatchResult(
             maleZodiac = ZODIACS[m],
             femaleZodiac = ZODIACS[f],
@@ -380,6 +453,9 @@ object ZodiacMatchEngine {
             classicBasis = basis,
             brideBestMonths = bestM,
             brideGoodMonths = goodM,
+            avoidGuestZodiacs = avoidGuests,
+            carriageDirection = carriage,
+            bedPlacement = bed,
             plainAdvice = advice
         )
     }
@@ -492,6 +568,132 @@ object FengShuiEngine {
         val num = ((start - (lunarMonth - 1) - 1) % 9 + 9) % 9 + 1
         return ZIBAI_STARS[num - 1]
     }
+
+    /**
+     * Exact 3x3 LuoShu Flying Star square (卷三 p.172 《洛书》九宫顺行图):
+     * Display order (traditional south-top):
+     * Row 0: 东南(巽4) | 正南(离9) | 西南(坤2)
+     * Row 1: 正东(震3) | 中宫(5)   | 正西(兑7)
+     * Row 2: 东北(艮8) | 正北(坎1) | 西北(乾6)
+     */
+    data class LuoShuCell(
+        val direction: String,
+        val basePalaceNum: Int,
+        val flyingStar: ZiBaiStarInfo
+    )
+
+    private val LUOSHU_LAYOUT = listOf(
+        "东南·巽" to 4, "正南·离" to 9, "西南·坤" to 2,
+        "正东·震" to 3, "中宫·心" to 5, "正西·兑" to 7,
+        "东北·艮" to 8, "正北·坎" to 1, "西北·乾" to 6
+    )
+
+    fun luoShuFlyingGrid(centerStarNum: Int): List<LuoShuCell> {
+        return LUOSHU_LAYOUT.map { (dir, baseNum) ->
+            val starNum = ((centerStarNum + (baseNum - 5) - 1) % 9 + 9) % 9 + 1
+            LuoShuCell(dir, baseNum, ZIBAI_STARS[starNum - 1])
+        }
+    }
+
+    data class AnnualFengShuiSpirits(
+        val yearGanZhi: String,
+        val taiSuiDir: String,
+        val suiPoDir: String,
+        val threeShaDir: String,
+        val grandGeneralDir: String,
+        val plainSummary: String
+    )
+
+    // 卷三 p.174-178 年家吉神凶煞：太岁、岁破、三煞、大将军方位
+    fun annualSpirits(solarYear: Int): AnnualFengShuiSpirits {
+        val stemIdx = ((solarYear - 4) % 10 + 10) % 10
+        val branchIdx = ((solarYear - 4) % 12 + 12) % 12
+        val gz = "${LunarCalendar.STEMS[stemIdx]}${LunarCalendar.BRANCHES[branchIdx]}"
+        val dir12 = arrayOf(
+            "正北(子)", "东北(丑)", "东北(寅)", "正东(卯)", "东南(辰)", "东南(巳)",
+            "正南(午)", "西南(未)", "西南(申)", "正西(酉)", "西北(戌)", "西北(亥)"
+        )
+        val taiSui = dir12[branchIdx]
+        val suiPo = dir12[(branchIdx + 6) % 12]
+        val threeSha = when (branchIdx % 4) {
+            0 -> "正南方（申子辰年三煞在南）"
+            1 -> "正东方（巳酉丑年三煞在东）"
+            2 -> "正北方（寅午戌年三煞在北）"
+            else -> "正西方（亥卯未年三煞在西）"
+        }
+        val grandGeneral = when (branchIdx) {
+            11, 0, 1 -> "正西方（亥子丑年坐西）"
+            2, 3, 4 -> "正北方（寅卯辰年坐北）"
+            5, 6, 7 -> "正东方（巳午未年坐东）"
+            else -> "正南方（申酉戌年坐南）"
+        }
+        return AnnualFengShuiSpirits(
+            yearGanZhi = "${gz}年",
+            taiSuiDir = taiSui,
+            suiPoDir = suiPo,
+            threeShaDir = threeSha,
+            grandGeneralDir = grandGeneral,
+            plainSummary = "原书《年家吉神凶煞之最》提示：太岁与岁破方位宜保持整洁安静，三煞方可向不可坐，装修动土尽量避开这三个方位。"
+        )
+    }
+}
+
+// ==================== 5B. 卷三气象占候（p.197-202 占天云风日虹雾电） ====================
+
+data class WeatherOmenSection(
+    val title: String,
+    val items: List<Pair<String, String>>
+)
+
+object WeatherOmenCatalog {
+    val SECTIONS: List<WeatherOmenSection> = listOf(
+        WeatherOmenSection(
+            "占云与占天（卷三 p.201）",
+            listOf(
+                "朝霞不出门，暮霞行千里" to "早晨满天红霞多主有雨，傍晚晚霞满天多主次日晴好。",
+                "云行东，车马通；云行西，雨凄凄" to "云向东飘天气晴朗利出行，云向西涌易转阴雨。",
+                "乌云接日，明朝不如今日" to "傍晚乌云遮住落日，第二天往往转阴雨降温。"
+            )
+        ),
+        WeatherOmenSection(
+            "占风与占日（卷三 p.201-202）",
+            listOf(
+                "春东风雨祖宗，夏南风一场空" to "春季持续东风易生春雨，盛夏南风大则多闷热少雨。",
+                "日晕三更雨，月晕午时风" to "太阳周围起光晕预示夜间易雨，月亮起晕次日中午前后多起风。",
+                "日出早，雨淋脑；日出晏，晒杀雁" to "清晨看似早亮泛红往往变天，日出温和沉稳则主晴。"
+            )
+        ),
+        WeatherOmenSection(
+            "占虹、占雾与占电（卷三 p.202）",
+            listOf(
+                "东虹日头西虹雨" to "彩虹出现在东边多转晴，出现在西边则仍有阵雨。",
+                "重雾三日，必有大雨" to "大雾连日不散，往往伴随暖湿气流积聚、后续转雨；晨雾速散则主晴。",
+                "东闪无半滴，西闪雨淋淋" to "雷电在东多是晴闪，在西/北打闪往往雨云正压过来。"
+            )
+        )
+    )
+}
+
+// ==================== 7B. 卷四 p.212 占鸦鸣鹊噪交互方位矩阵 ====================
+
+object CrowOmenMatrix {
+    val DIRECTIONS = listOf("正东", "东南", "正南", "西南", "正西", "西北", "正北", "东北")
+    val PERIODS = listOf("寅卯时(03-07)", "辰巳时(07-11)", "午时(11-13)", "未申时(13-17)", "酉时(17-19)")
+
+    private val MATRIX: Map<String, List<String>> = mapOf(
+        "正东" to listOf("送物来喜，主有小财礼上门", "主风雨天气变化，出门带伞", "防口舌争竞，退一步海阔天空", "主小阻滞，大事宜缓不宜急", "公事慎行，书面留痕防纠纷"),
+        "东南" to listOf("防无谓争竞，沟通保持温和", "主有女性亲友或女客来访", "主有客至联络，适合接待交流", "留心突发消息，遇事沉着核实", "宜安守内务，少管外界闲事"),
+        "正南" to listOf("大吉！顺心喜庆，利开启正事", "主有人请客邀约，口福人缘佳", "午间防口舌争执，静心用餐", "主远方佳音或期待回复将至", "主故人老友相逢联络"),
+        "西南" to listOf("大吉！谋事顺遂，利求财合作", "主有人请客相聚，人际和合", "午间心绪微浮，宜短暂休息", "主天降雨泽，行程注意天气", "主有人诚意相约，利温和商议"),
+        "正西" to listOf("利财喜与贵人消息上门", "主远行或出差顺利通达", "防口舌小摩擦，谨言慎行", "主得财利或工作推进见成", "主亲友团聚或下班好消息"),
+        "西北" to listOf("主贵人长辈关照，宜虚心请教", "主有喜讯文书或好方案敲定", "午间宜静守，避开情绪化争论", "主合作契机，适合主动沟通", "主家宅安顺，心情舒畅"),
+        "正北" to listOf("宜稳守本业，忌急躁冒进", "主有远客或意外消息联络", "主有聚餐饮食之喜", "防小额破财，转账消费多核对", "宜早归安歇，平和静心"),
+        "东北" to listOf("主有喜庆吉兆，利规划新事", "主财喜相逢，利商务对接", "主友人来访或收到好消息", "宜耐心跟进细节，防拖延", "主诸事平安顺遂")
+    )
+
+    fun lookup(direction: String, periodIndex: Int): String =
+        MATRIX[direction]?.getOrElse(periodIndex.coerceIn(0, 4)) { "心态平和，顺势而为。" }
+            ?: "心态平和，顺势而为。"
 }
 
 // ==================== 5. 二十四节气与七十二候（卷三 p.184-196） ====================

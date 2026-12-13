@@ -193,11 +193,51 @@ class XiaoLiuRenCalculatorTest {
         assertEquals("丙午年", DimuJingCatalog.forYear(2026).ganZhi)
 
         // 8. AI ToolRegistry integration
-        val t1 = ToolRegistry.execute(ToolRegistry.TOOL_FIND_AUSPICIOUS_DAYS, """{"goal":"搬家"}""") { fixedNow }
+        val t1 = ToolRegistry.execute(ToolRegistry.TOOL_FIND_AUSPICIOUS_DAYS, """{"goal":"搬家","avoid_zodiac":"龙"}""") { fixedNow }
         assertTrue(t1.jsonResult.contains("best_dates"))
         val t2 = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"dream","keyword":"蛇"}""") { fixedNow }
         assertTrue(t2.jsonResult.contains("龙蛇入门"))
         val t3 = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"nine_stars","birth_year":1998,"gender":"男"}""") { fixedNow }
         assertTrue(t3.jsonResult.contains("土星"))
+
+        // 9. LuoShu 3x3 grid, annual spirits, 9-year timeline, 18 goals, crow matrix
+        assertEquals(9, FengShuiEngine.luoShuFlyingGrid(1).size)
+        assertEquals("丙午年", FengShuiEngine.annualSpirits(2026).yearGanZhi)
+        assertEquals(9, NineStarsFateEngine.nineYearTimeline(1998, true, 2026).size)
+        assertEquals(18, AuspiciousGoal.entries.size)
+        assertTrue(CrowOmenMatrix.lookup("正南", 0).contains("大吉"))
+    }
+
+    @Test
+    fun bundledFullBookAssetsAndRagToolsAreComplete() {
+        val assetsRoot = java.io.File("C:\\Users\\z50012790\\Desktop\\小生\\XiaoLiuRenApp\\app\\src\\main\\assets")
+        YuXiaJiAssetRepository.initFromDirectory(java.io.File(assetsRoot, "data"))
+
+        // Verify full 4-volume book corpus
+        assertTrue(YuXiaJiAssetRepository.allChapters().size >= 100)
+        // Verify full 27-section ZhouGong dream catalog
+        assertTrue(YuXiaJiAssetRepository.allFullDreams().size >= 900)
+        assertEquals(28, YuXiaJiAssetRepository.fullDreamSections().size) // 全部 + 27 sections
+        // Verify full 60-year Dimu Jing
+        assertEquals(60, YuXiaJiAssetRepository.allDimu60().size)
+        assertEquals("丙午年", YuXiaJiAssetRepository.dimuForSolarYear(2026)?.ganZhi)
+        // Verify all 55 authentic talismans & every linked image file actually exists
+        val talis = YuXiaJiAssetRepository.allTalismans()
+        assertEquals(55, talis.size)
+        talis.forEach { t ->
+            assertTrue("Missing talisman image: ${t.imageAsset}", java.io.File(assetsRoot, t.imageAsset).exists())
+            assertTrue("Missing original page: ${t.pageAsset}", java.io.File(assetsRoot, t.pageAsset).exists())
+        }
+        // Verify all 10 classic diagrams exist
+        YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.forEach { dg ->
+            assertTrue("Missing diagram: ${dg.pageAsset}", java.io.File(assetsRoot, dg.pageAsset).exists())
+        }
+
+        // Verify AI full-book search & chapter read tools
+        val searchOut = ToolRegistry.execute(ToolRegistry.TOOL_SEARCH_FULL_BOOK, """{"query":"观音 圣诞"}""")
+        assertTrue(searchOut.jsonResult.contains("chapter_id"))
+        val firstId = YuXiaJiAssetRepository.searchFullBook("鹤神").first().chapter.id
+        val readOut = ToolRegistry.execute(ToolRegistry.TOOL_READ_CHAPTER, """{"chapter_id":"$firstId"}""")
+        assertTrue(readOut.jsonResult.contains("content"))
     }
 }

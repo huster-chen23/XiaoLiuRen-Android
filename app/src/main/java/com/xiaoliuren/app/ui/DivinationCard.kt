@@ -517,6 +517,32 @@ fun YuXiaJiDailyCard(
                         fontSize = 10.5.sp,
                         color = MutedInk
                     )
+                    Text(
+                        text = "太白游方：${info.taiBaiDirection} ｜ 鹤神游方：${info.heShenDirection}",
+                        fontSize = 10.5.sp,
+                        color = MutedInk
+                    )
+                    Text(
+                        text = "人神所在：${info.renShenLocation}",
+                        fontSize = 10.5.sp,
+                        color = MutedInk
+                    )
+                }
+            }
+
+            if (info.festivalOrZhai.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = GoldBg,
+                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.3f))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        info.festivalOrZhai.forEach { f ->
+                            Text(text = "🕯️ $f", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = InkText)
+                        }
+                    }
                 }
             }
 

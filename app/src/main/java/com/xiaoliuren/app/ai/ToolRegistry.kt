@@ -13,6 +13,7 @@ import com.xiaoliuren.app.core.SolarTermEngine
 import com.xiaoliuren.app.core.TalismanCatalog
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
+import com.xiaoliuren.app.core.YuXiaJiAssetRepository
 import com.xiaoliuren.app.core.YuXiaJiEngine
 import com.xiaoliuren.app.core.ZhouGongDreamCatalog
 import com.xiaoliuren.app.core.ZodiacMatchEngine
@@ -47,6 +48,8 @@ object ToolRegistry {
     const val TOOL_LOOKUP_OMEN = "lookup_yuxiaji_omen"
     const val TOOL_FIND_AUSPICIOUS_DAYS = "find_auspicious_days"
     const val TOOL_QUERY_YUXIAJI = "query_yuxiaji_knowledge"
+    const val TOOL_SEARCH_FULL_BOOK = "search_yuxiaji_fulltext"
+    const val TOOL_READ_CHAPTER = "read_yuxiaji_chapter"
 
     fun buildToolsSchema(): JsonArray = buildJsonArray {
         add(
@@ -179,11 +182,15 @@ object ToolRegistry {
                         putJsonObject("properties") {
                             putJsonObject("goal") {
                                 put("type", "string")
-                                put("description", "要办的事项，如：搬家、开业、签约、入职、考试、出行、买房、求财、装修、求医、婚嫁、养猫")
+                                put("description", "要办的事项，如：搬家、开业、签约、入职、考试、出行、买房、求财、装修、求医、婚嫁、养猫、商贸、投资、动土上梁、安灶、祈福还愿、理发")
                             }
                             putJsonObject("scan_days") {
                                 put("type", "integer")
                                 put("description", "可选，向后扫描天数，默认 30 天（最大 90）")
+                            }
+                            putJsonObject("avoid_zodiac") {
+                                put("type", "string")
+                                put("description", "可选，本人属相（鼠牛虎兔龙蛇马羊猴鸡狗猪），自动排除冲克本人的日子")
                             }
                         }
                     }
@@ -239,6 +246,52 @@ object ToolRegistry {
                 }
             }
         )
+        add(
+            buildJsonObject {
+                put("type", "function")
+                putJsonObject("function") {
+                    put("name", TOOL_SEARCH_FULL_BOOK)
+                    put(
+                        "description",
+                        "在完整的《绘图全本玉匣记》四卷257页338节全本原文中进行全文关键词检索！凡是涉及诸佛圣诞日期、准提十斋日、人神所在日、鹤神日游、嫁娶不将/周堂、造作魇昧、猫眼定时辰、金符经、二十八宿占风雨、四离四绝等书内任何冷门或细节条文，必须调用此工具查原文！"
+                    )
+                    putJsonObject("parameters") {
+                        put("type", "object")
+                        putJsonObject("properties") {
+                            putJsonObject("query") {
+                                put("type", "string")
+                                put("description", "检索关键词，可用空格分隔多个词，例如：鹤神 方位 / 观音 圣诞 / 嫁娶 周堂")
+                            }
+                            putJsonObject("volume") {
+                                put("type", "string")
+                                put("description", "可选，限定卷次：全部 / 卷一 / 卷二 / 卷三 / 卷四")
+                            }
+                        }
+                    }
+                }
+            }
+        )
+        add(
+            buildJsonObject {
+                put("type", "function")
+                putJsonObject("function") {
+                    put("name", TOOL_READ_CHAPTER)
+                    put(
+                        "description",
+                        "根据 search_yuxiaji_fulltext 返回的 chapter_id 精读该章节完整原典正文。"
+                    )
+                    putJsonObject("parameters") {
+                        put("type", "object")
+                        putJsonObject("properties") {
+                            putJsonObject("chapter_id") {
+                                put("type", "string")
+                                put("description", "章节 ID，例如 ch_042")
+                            }
+                        }
+                    }
+                }
+            }
+        )
     }
 
     fun execute(
@@ -259,6 +312,8 @@ object ToolRegistry {
             TOOL_LOOKUP_OMEN -> executeLookupOmen(args, nowProvider())
             TOOL_FIND_AUSPICIOUS_DAYS -> executeFindAuspiciousDays(args, nowProvider())
             TOOL_QUERY_YUXIAJI -> executeQueryYuXiaJi(args, nowProvider())
+            TOOL_SEARCH_FULL_BOOK -> executeSearchFullBook(args)
+            TOOL_READ_CHAPTER -> executeReadChapter(args)
             else -> ToolExecutionOutput(
                 toolName = toolName,
                 summary = "未知工具: $toolName",
@@ -451,6 +506,8 @@ object ToolRegistry {
     private fun executeFindAuspiciousDays(args: JsonObject, now: LocalDateTime): ToolExecutionOutput {
         val rawGoal = args["goal"]?.jsonPrimitive?.content.orEmpty()
         val scanDays = (args["scan_days"]?.jsonPrimitive?.intOrNull ?: 30).coerceIn(7, 90)
+        val avoidZodiacStr = args["avoid_zodiac"]?.jsonPrimitive?.content.orEmpty()
+        val avoidIdx = ZodiacMatchEngine.ZODIACS.indexOfFirst { avoidZodiacStr.contains(it) }.takeIf { it >= 0 }
         val goal = when {
             rawGoal.contains("搬") || rawGoal.contains("入宅") || rawGoal.contains("乔迁") -> AuspiciousGoal.MOVE_HOUSE
             rawGoal.contains("开") || rawGoal.contains("店") -> AuspiciousGoal.OPEN_BUSINESS
@@ -464,14 +521,27 @@ object ToolRegistry {
             rawGoal.contains("医") || rawGoal.contains("病") || rawGoal.contains("体检") -> AuspiciousGoal.MEDICAL
             rawGoal.contains("婚") || rawGoal.contains("嫁") || rawGoal.contains("亲") -> AuspiciousGoal.MARRIAGE
             rawGoal.contains("猫") || rawGoal.contains("狗") || rawGoal.contains("宠") -> AuspiciousGoal.ADOPT_PET
+            rawGoal.contains("商") || rawGoal.contains("货") || rawGoal.contains("贩") -> AuspiciousGoal.COMMERCE_TRADE
+            rawGoal.contains("投") || rawGoal.contains("贷") -> AuspiciousGoal.LEND_INVEST
+            rawGoal.contains("动土") || rawGoal.contains("梁") -> AuspiciousGoal.GROUND_BEAM
+            rawGoal.contains("灶") || rawGoal.contains("厨") -> AuspiciousGoal.KITCHEN_STOVE
+            rawGoal.contains("祈") || rawGoal.contains("福") || rawGoal.contains("愿") -> AuspiciousGoal.PRAY_BLESSING
+            rawGoal.contains("发") || rawGoal.contains("剃") || rawGoal.contains("冠") -> AuspiciousGoal.HAIRCUT_GROOM
             else -> AuspiciousGoal.SIGN_CONTRACT
         }
-        val list = AuspiciousDayFinder.findBestDays(goal, now.toLocalDate(), scanDays = scanDays, limit = 8)
+        val list = AuspiciousDayFinder.findBestDays(
+            goal = goal,
+            startDate = now.toLocalDate(),
+            scanDays = scanDays,
+            limit = 8,
+            avoidZodiacIndex = avoidIdx
+        )
         val obj = buildJsonObject {
             put("goal", goal.title)
             put("classic_name", goal.classicName)
             put("plain_tip", goal.plainTip)
             put("scan_days", scanDays)
+            if (avoidIdx != null) put("avoid_zodiac", ZodiacMatchEngine.ZODIACS[avoidIdx])
             putJsonArray("best_dates") {
                 list.forEach { c ->
                     add(
@@ -481,6 +551,7 @@ object ToolRegistry {
                             put("lunar_date", c.lunarShortText)
                             put("day_gan_zhi", c.dayGanZhi)
                             put("jian_chu", c.jianChuName)
+                            put("clash", c.clashText)
                             put("xiaoliuren_day_palace", c.xiaoLiuRenDayPalace)
                             put("score", c.score)
                             put("reasons", c.reasons.joinToString("；"))
@@ -502,12 +573,13 @@ object ToolRegistry {
 
         return when {
             topic.contains("dream") || topic.contains("梦") -> {
-                val hits = ZhouGongDreamCatalog.search(keyword).take(6)
+                val curated = ZhouGongDreamCatalog.search(keyword).take(5)
+                val fullBookHits = YuXiaJiAssetRepository.searchFullDreams(keyword).take(8)
                 val obj = buildJsonObject {
-                    put("source", "《玉匣记·卷四·周公解梦全书》")
+                    put("source", "《玉匣记·卷四·周公解梦全书（27大门类958条原典全本）》")
                     put("query", keyword)
-                    putJsonArray("matches") {
-                        hits.forEach { d ->
+                    putJsonArray("curated_with_plain_notes") {
+                        curated.forEach { d ->
                             add(
                                 buildJsonObject {
                                     put("category", d.category)
@@ -518,10 +590,21 @@ object ToolRegistry {
                             )
                         }
                     }
+                    putJsonArray("full_book_authentic_clauses") {
+                        fullBookHits.forEach { fd ->
+                            add(
+                                buildJsonObject {
+                                    put("section", fd.sec)
+                                    put("original_clause", fd.text)
+                                    put("mood", fd.mood)
+                                }
+                            )
+                        }
+                    }
                 }
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
-                    summary = "查《玉匣记·周公解梦》「$keyword」：命中 ${hits.size} 条原典",
+                    summary = "查《玉匣记·周公解梦全书》「$keyword」：命中 ${curated.size} 条精讲 + ${fullBookHits.size} 条全本原典",
                     jsonResult = obj.toString()
                 )
             }
@@ -530,6 +613,7 @@ object ToolRegistry {
                 val gender = args["gender"]?.jsonPrimitive?.content.orEmpty()
                 val isMale = !gender.contains("女")
                 val res = NineStarsFateEngine.calculate(birthYear, isMale, now.year)
+                val timeline = NineStarsFateEngine.nineYearTimeline(birthYear, isMale, now.year)
                 val obj = buildJsonObject {
                     put("source", "《玉匣记·卷一·九曜星君值男女命限图》")
                     put("birth_year", res.birthYear)
@@ -542,6 +626,11 @@ object ToolRegistry {
                     put("original_summary", res.star.originalSummary)
                     put("descend_day", res.star.descendDay)
                     put("plain_advice", res.star.plainAdvice)
+                    putJsonArray("next_5_years") {
+                        timeline.take(5).forEach { t ->
+                            add(JsonPrimitive("${t.targetYear}年(虚岁${t.virtualAge})：${t.star.name}(${t.star.level})"))
+                        }
+                    }
                 }
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
@@ -556,7 +645,7 @@ object ToolRegistry {
                 val fIdx = ZodiacMatchEngine.ZODIACS.indexOfFirst { fStr.contains(it) }.takeIf { it >= 0 } ?: 1
                 val res = ZodiacMatchEngine.evaluate(mIdx, fIdx)
                 val obj = buildJsonObject {
-                    put("source", "《玉匣记·卷三·男女属相配婚 & 女命行嫁大利月》")
+                    put("source", "《玉匣记·卷三·男女属相配婚 & 女命行嫁大利月 & 上下车轿安床方》")
                     put("male_zodiac", res.maleZodiac)
                     put("female_zodiac", res.femaleZodiac)
                     put("relation_tag", res.relationTag)
@@ -564,6 +653,9 @@ object ToolRegistry {
                     put("classic_basis", res.classicBasis)
                     put("bride_best_months", res.brideBestMonths)
                     put("bride_good_months", res.brideGoodMonths)
+                    put("avoid_guest_zodiacs", res.avoidGuestZodiacs)
+                    put("carriage_direction", res.carriageDirection)
+                    put("bed_placement", res.bedPlacement)
                     put("plain_advice", res.plainAdvice)
                 }
                 ToolExecutionOutput(
@@ -589,11 +681,22 @@ object ToolRegistry {
                 val sectors = FengShuiEngine.baZhaiSectors(hIdx)
                 val yStar = FengShuiEngine.yearZiBai(now.year)
                 val mStar = FengShuiEngine.monthZiBai(lunar.year, lunar.month)
+                val spirits = FengShuiEngine.annualSpirits(now.year)
+                val grid = FengShuiEngine.luoShuFlyingGrid(yStar.number)
                 val obj = buildJsonObject {
-                    put("source", "《玉匣记·卷三·大游年歌 & 紫白九星》")
+                    put("source", "《玉匣记·卷三·大游年歌 & 洛书紫白九星 & 年家神煞》")
                     put("house_type", FengShuiEngine.HOUSE_TYPES[hIdx])
                     put("year_zibai", "${yStar.name}（${yStar.plainNote}）")
                     put("month_zibai", "${mStar.name}（${mStar.plainNote}）")
+                    put("annual_tai_sui", spirits.taiSuiDir)
+                    put("annual_sui_po", spirits.suiPoDir)
+                    put("annual_three_sha", spirits.threeShaDir)
+                    put("annual_grand_general", spirits.grandGeneralDir)
+                    putJsonArray("year_luoshu_9grid") {
+                        grid.forEach { cell ->
+                            add(JsonPrimitive("${cell.direction}：${cell.flyingStar.name}"))
+                        }
+                    }
                     putJsonArray("sectors") {
                         sectors.forEach { s ->
                             add(
@@ -609,7 +712,7 @@ object ToolRegistry {
                 }
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
-                    summary = "查《玉匣记·八宅紫白》${FengShuiEngine.HOUSE_TYPES[hIdx]} · 流年${yStar.name}",
+                    summary = "查《玉匣记·八宅洛书九星》${FengShuiEngine.HOUSE_TYPES[hIdx]} · 流年${yStar.name}",
                     jsonResult = obj.toString()
                 )
             }
@@ -630,20 +733,22 @@ object ToolRegistry {
                 )
             }
             topic.contains("talisman") || topic.contains("符") -> {
-                val hits = TalismanCatalog.ITEMS.filter {
-                    keyword.isBlank() || it.name.contains(keyword) || it.category.contains(keyword) || it.classicUsage.contains(keyword)
-                }.ifEmpty { TalismanCatalog.ITEMS.take(4) }
+                val auth = YuXiaJiAssetRepository.allTalismans()
+                val hits = auth.filter {
+                    keyword.isBlank() || it.name.contains(keyword) || it.group.contains(keyword) || it.originalText.contains(keyword)
+                }.take(6)
                 val obj = buildJsonObject {
-                    put("source", "《玉匣记·卷二/卷四·传统道家符箓文献》")
+                    put("source", "《玉匣记·卷二/卷四·55道原图符箓典藏》")
+                    put("total_catalog_count", auth.size)
                     putJsonArray("talismans") {
                         hits.forEach { t ->
                             add(
                                 buildJsonObject {
                                     put("name", t.name)
-                                    put("category", t.category)
-                                    put("chapter", t.sourceChapter)
+                                    put("group", t.group)
+                                    put("source", t.source)
                                     put("incantation", t.incantation)
-                                    put("classic_usage", t.classicUsage)
+                                    put("original_text", t.originalText)
                                     put("cultural_note", t.culturalNote)
                                 }
                             )
@@ -652,27 +757,78 @@ object ToolRegistry {
                 }
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
-                    summary = "查《玉匣记·道家符箓图鉴》命中 ${hits.size} 项文献",
+                    summary = "查《玉匣记·55道原图符箓》命中 ${hits.size} 项文献",
                     jsonResult = obj.toString()
                 )
             }
-            else -> { // dimu_jing
+            else -> { // dimu_jing (full 60 Jiazi!)
                 val y = args["year"]?.jsonPrimitive?.intOrNull ?: now.year
-                val info = DimuJingCatalog.forYear(y)
+                val fullRec = YuXiaJiAssetRepository.dimuForSolarYear(y)
+                val fallback = DimuJingCatalog.forYear(y)
                 val obj = buildJsonObject {
-                    put("source", "《玉匣记·卷四·六十年地母经》")
+                    put("source", "《玉匣记·卷四·六十年地母经全本》")
                     put("year", y)
-                    put("gan_zhi", info.ganZhi)
-                    put("verse_excerpt", info.verseExcerpt)
-                    put("plain_note", info.plainNote)
+                    put("gan_zhi", fullRec?.ganZhi ?: fallback.ganZhi)
+                    put("original_verse", fullRec?.verse ?: fallback.verseExcerpt)
+                    put("plain_note", fallback.plainNote)
                 }
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
-                    summary = "查《玉匣记·地母经》${y}年(${info.ganZhi})",
+                    summary = "查《玉匣记·六十年地母经全本》${y}年(${fullRec?.ganZhi ?: fallback.ganZhi})",
                     jsonResult = obj.toString()
                 )
             }
         }
+    }
+
+    private fun executeSearchFullBook(args: JsonObject): ToolExecutionOutput {
+        val q = args["query"]?.jsonPrimitive?.content.orEmpty()
+        val vol = args["volume"]?.jsonPrimitive?.content.orEmpty().ifBlank { "全部" }
+        val hits = YuXiaJiAssetRepository.searchFullBook(q, vol, limit = 6)
+        val obj = buildJsonObject {
+            put("query", q)
+            put("volume", vol)
+            put("total_chapters_indexed", YuXiaJiAssetRepository.allChapters().size)
+            putJsonArray("hits") {
+                hits.forEach { h ->
+                    add(
+                        buildJsonObject {
+                            put("chapter_id", h.chapter.id)
+                            put("volume", h.chapter.volume)
+                            put("title", h.chapter.title)
+                            put("page", h.chapter.page)
+                            put("snippet", h.snippet)
+                        }
+                    )
+                }
+            }
+        }
+        return ToolExecutionOutput(
+            toolName = TOOL_SEARCH_FULL_BOOK,
+            summary = "《玉匣记》全本257页检索「$q」：命中 ${hits.size} 篇原典",
+            jsonResult = obj.toString()
+        )
+    }
+
+    private fun executeReadChapter(args: JsonObject): ToolExecutionOutput {
+        val id = args["chapter_id"]?.jsonPrimitive?.content.orEmpty()
+        val ch = YuXiaJiAssetRepository.chapterById(id)
+        val obj = if (ch != null) {
+            buildJsonObject {
+                put("chapter_id", ch.id)
+                put("volume", ch.volume)
+                put("title", ch.title)
+                put("page", ch.page)
+                put("content", ch.content.take(3500))
+            }
+        } else {
+            buildJsonObject { put("error", "未找到章节 $id") }
+        }
+        return ToolExecutionOutput(
+            toolName = TOOL_READ_CHAPTER,
+            summary = if (ch != null) "精读《玉匣记·${ch.volume}》第${ch.page}页「${ch.title.take(20)}」" else "未找到章节 $id",
+            jsonResult = obj.toString()
+        )
     }
 
     private fun executeMathOrDate(args: JsonObject, now: LocalDateTime): ToolExecutionOutput {

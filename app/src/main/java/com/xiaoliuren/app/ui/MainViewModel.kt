@@ -12,6 +12,7 @@ import com.xiaoliuren.app.core.LateZiRule
 import com.xiaoliuren.app.core.LunarCalendar
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
+import com.xiaoliuren.app.core.YuXiaJiAssetRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +61,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState: MutableStateFlow<MainUiState>
 
     init {
+        YuXiaJiAssetRepository.init(application)
         val initialSettings = settingsRepo.load()
         val initialResult = computeBoard(0, initialSettings.lateZiRule)
         _uiState = MutableStateFlow(
@@ -72,7 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 messages = listOf(
                     ChatMessage(
                         isUser = false,
-                        text = "这里是可选的「AI 问事」顾问（默认模型 ${initialSettings.model}）。\n日常看全天十二时辰与《玉匣记》择日直接在首页「今日排盘」秒看即可；如果你有具体事项（谈合作、求财、出行、寻物、解梦或杂占），直接在这里问我，我会先调本地精准排盘再结合你的场景解答。"
+                        text = "你好！我已完整接入本地《绘图全本玉匣记》四卷257页全本知识库、55道原图符箓、958条《周公解梦》、全60甲子《地母经》及小六壬排盘引擎（当前模型 ${initialSettings.model}）。\n直接问我任何排盘、挑吉日、解梦、风水、配婚或古籍条文问题，我会先翻原典计算再为你白话精讲。"
                     )
                 )
             )
@@ -112,6 +114,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeToolboxModule() {
         _uiState.update { it.copy(activeToolboxModule = null) }
+    }
+
+    fun askAiFromToolbox(prompt: String) {
+        _uiState.update {
+            it.copy(
+                activeToolboxModule = null,
+                showToolboxSheet = false,
+                selectedTab = AppTab.AI_CHAT
+            )
+        }
+        sendUserMessage(prompt)
     }
 
     fun shiftBoardDay(delta: Int) {

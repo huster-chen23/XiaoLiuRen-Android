@@ -339,6 +339,7 @@ fun ChatScreen(viewModel: MainViewModel) {
             ToolboxDetailScreen(
                 module = activeModule,
                 currentCalendar = state.currentCalendar,
+                onAskAi = viewModel::askAiFromToolbox,
                 modifier = Modifier.padding(innerPadding)
             )
         } else when (state.selectedTab) {
