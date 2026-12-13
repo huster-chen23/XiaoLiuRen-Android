@@ -147,7 +147,57 @@ class XiaoLiuRenCalculatorTest {
         // Verify YueJi taboo on 农历初五 (2026-12-13 daytime)
         assertTrue(res.yuXiaJi.tabooWarnings.any { it.contains("月忌日") })
 
-        // Verify Vol.4 Omen lookup
+        // Verify Vol.4 Omen lookup (all 12 categories have 12 shichen entries with plain notes)
         assertEquals("左有贵人，右有酒食", YuXiaJiEngine.lookupOmen(OmenCategory.EYE_TWITCH, 1))
+        assertEquals(12, OmenCategory.entries.size)
+        OmenCategory.entries.forEach { cat ->
+            val all = YuXiaJiEngine.allOmensForCategory(cat)
+            assertEquals(12, all.size)
+            assertTrue(all.all { it.second.plainNote.isNotBlank() })
+        }
+    }
+
+    @Test
+    fun yuXiaJiToolboxAndAiKnowledgeToolsWork() {
+        val fixedNow = LocalDateTime.of(2026, 12, 14, 10, 0)
+
+        // 1. Nine Stars verified against Vol.1 p.51 (1998 male in 2026 -> age 29 -> 29%9=2 -> 土星)
+        val nsMale = NineStarsFateEngine.calculate(1998, true, 2026)
+        assertEquals(29, nsMale.virtualAge)
+        assertEquals("土星", nsMale.star.name)
+        val nsFemale = NineStarsFateEngine.calculate(1998, false, 2026)
+        assertEquals("火星", nsFemale.star.name)
+
+        // 2. Auspicious Day Finder
+        val days = AuspiciousDayFinder.findBestDays(AuspiciousGoal.MOVE_HOUSE, fixedNow.toLocalDate(), 30)
+        assertTrue(days.isNotEmpty())
+
+        // 3. ZhouGong Dream Catalog search
+        val snakeDreams = ZhouGongDreamCatalog.search("蛇")
+        assertTrue(snakeDreams.isNotEmpty())
+
+        // 4. Zodiac Match (龙4 × 鸡9 -> 六合)
+        val match = ZodiacMatchEngine.evaluate(4, 9)
+        assertTrue(match.relationTag.contains("六合"))
+        assertEquals("正月、七月", match.brideBestMonths)
+
+        // 5. FengShui BaZhai & ZiBai (2026 -> 一白贪狼)
+        assertEquals(8, FengShuiEngine.baZhaiSectors(1).size)
+        assertEquals(1, FengShuiEngine.yearZiBai(2026).number)
+
+        // 6. Solar Term (2026-12-14 -> 大雪)
+        assertEquals("大雪", SolarTermEngine.currentTerm(fixedNow.toLocalDate()).name)
+
+        // 7. Talismans & Dimu Jing
+        assertTrue(TalismanCatalog.ITEMS.size >= 8)
+        assertEquals("丙午年", DimuJingCatalog.forYear(2026).ganZhi)
+
+        // 8. AI ToolRegistry integration
+        val t1 = ToolRegistry.execute(ToolRegistry.TOOL_FIND_AUSPICIOUS_DAYS, """{"goal":"搬家"}""") { fixedNow }
+        assertTrue(t1.jsonResult.contains("best_dates"))
+        val t2 = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"dream","keyword":"蛇"}""") { fixedNow }
+        assertTrue(t2.jsonResult.contains("龙蛇入门"))
+        val t3 = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"nine_stars","birth_year":1998,"gender":"男"}""") { fixedNow }
+        assertTrue(t3.jsonResult.contains("土星"))
     }
 }

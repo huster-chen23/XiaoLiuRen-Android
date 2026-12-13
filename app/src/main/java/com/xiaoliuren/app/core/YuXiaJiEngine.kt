@@ -40,6 +40,10 @@ data class YuXiaJiDailyInfo(
     val pengZuGan: String,
     val pengZuZhi: String,
     val pengZuPlainFull: String,
+    val clashText: String,       // 如 冲龙(辰) · 煞北
+    val dayNobleText: String,    // 卷三《起日贵人歌》
+    val nightNobleText: String,  // 卷三《起夜贵人歌》
+    val joyGodMood: String,      // 卷三《喜神喜怒歌》
     val auspiciousTags: List<String>,
     val tabooWarnings: List<String>,
     val huangDaoHours: List<HuangDaoHourInfo>
@@ -63,7 +67,12 @@ enum class OmenCategory(val title: String, val subtitle: String) {
     SNEEZE("嚏喷法", "无故打喷嚏（卷四）"),
     HEART_STARTLE("心惊法", "忽然心惊肉跳（卷四）"),
     MAGPIE("鹊噪法", "喜鹊鸣叫报兆（卷四）"),
-    FACE_HEAT("面热法", "面部无故发热（卷四）")
+    FACE_HEAT("面热法", "面部无故发热（卷四）"),
+    FLESH_TWITCH("肉颤法", "肌肉忽然跳动（卷四）"),
+    CLOTH_SNAG("衣留法", "衣服无故勾挂（卷四）"),
+    DOG_HOWL("犬嚎法", "犬鸣夜吠报兆（卷四）"),
+    POT_RING("釜鸣法", "锅碗灶具作响（卷四）"),
+    FIRE_FLARE("火逸法", "灯火炉灶突跳（卷四）")
 }
 
 /**
@@ -331,10 +340,61 @@ object YuXiaJiEngine {
 
     // 卷二 p.88-89 吉日神煞
     private val TIAN_DE = arrayOf("丁", "申", "壬", "辛", "亥", "甲", "癸", "寅", "丙", "乙", "己", "庚")
+    private val TIAN_DE_HE = arrayOf("壬", "巳", "丁", "丙", "寅", "己", "戊", "亥", "辛", "庚", "甲", "乙")
     private val YUE_DE = arrayOf("丙", "甲", "壬", "庚", "丙", "甲", "壬", "庚", "丙", "甲", "壬", "庚")
+    private val YUE_DE_HE = arrayOf("辛", "己", "丁", "乙", "辛", "己", "丁", "乙", "辛", "己", "丁", "乙")
     private val TIAN_XI = arrayOf("戌", "亥", "子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉")
     private val TIAN_FU = arrayOf("辰", "巳", "午", "未", "申", "酉", "戌", "亥", "子", "丑", "寅", "卯")
     private val YUE_CAI = arrayOf("午", "巳", "巳", "未", "酉", "亥", "午", "巳", "巳", "未", "酉", "亥")
+
+    // 卷二 p.94 十恶大败日
+    private val SHI_E_DA_BAI = setOf("甲辰", "乙巳", "庚辰", "辛巳", "丙申", "戊戌", "丁亥", "己丑", "壬申", "癸亥")
+
+    private val ZODIAC_BY_BRANCH = arrayOf("鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪")
+
+    // 卷三 地支六冲与三煞方位
+    private fun clashInfo(branchIndex: Int): String {
+        val clashIdx = (branchIndex + 6) % 12
+        val shaDir = when (branchIndex % 4) {
+            0 -> "南" // 申子辰煞南
+            1 -> "东" // 巳酉丑煞东
+            2 -> "北" // 寅午戌煞北
+            else -> "西" // 亥卯未煞西
+        }
+        return "冲${ZODIAC_BY_BRANCH[clashIdx]}(${LunarCalendar.BRANCHES[clashIdx]}) · 煞$shaDir"
+    }
+
+    // 卷三 p.166《起日贵人歌》《起夜贵人歌》
+    private fun dayNoble(stemIndex: Int): String = when (stemIndex) {
+        0, 4, 6 -> "西南(未) / 东北(丑)" // 甲羊戊庚牛
+        1 -> "西南(申)"
+        5 -> "正北(子)"
+        2 -> "正西(酉)"
+        3 -> "西北(亥)"
+        8 -> "正东(卯)"
+        9 -> "东南(巳)"
+        else -> "东北(寅)" // 六辛逢虎
+    }
+
+    private fun nightNoble(stemIndex: Int): String = when (stemIndex) {
+        0, 4, 6 -> "东北(丑) / 西南(未)"
+        1 -> "正北(子)"
+        5 -> "西南(申)"
+        2 -> "西北(亥)"
+        3 -> "正西(酉)"
+        8 -> "东南(巳)"
+        9 -> "正东(卯)"
+        else -> "正南(午)" // 六辛逢午马
+    }
+
+    // 卷三 p.157《喜神喜怒歌》
+    private fun joyGodMood(stemIndex: Int): String = when (stemIndex) {
+        0, 5 -> "端坐（平和庄重，宜正经办事）"
+        1, 6 -> "安睡（偏静，宜缓不宜催）"
+        2, 7 -> "怒色皱眉（防急躁，温和沟通更吉）"
+        3, 8 -> "微醺酣畅（轻松随和，利欢聚社交）"
+        else -> "喜笑盈盈（喜气最旺，极利谈喜事）"
+    }
 
     // 卷二 p.101 杨公忌日（十三日）
     private val YANG_GONG_DAYS = setOf(
@@ -366,7 +426,9 @@ object YuXiaJiEngine {
 
         val auspicious = mutableListOf<String>()
         if (gz.stem == TIAN_DE[mIdx] || gz.branch == TIAN_DE[mIdx]) auspicious.add("天德日（百事吉）")
+        if (gz.stem == TIAN_DE_HE[mIdx] || gz.branch == TIAN_DE_HE[mIdx]) auspicious.add("天德合（诸事得助）")
         if (gz.stem == YUE_DE[mIdx]) auspicious.add("月德日（百事吉）")
+        if (gz.stem == YUE_DE_HE[mIdx]) auspicious.add("月德合（温和顺遂）")
         if (gz.branch == TIAN_XI[mIdx]) auspicious.add("天喜日（喜庆和合）")
         if (gz.branch == TIAN_FU[mIdx]) auspicious.add("天富日（百事吉）")
         if (gz.branch == YUE_CAI[mIdx]) auspicious.add("月财日（宜开市理财）")
@@ -386,6 +448,9 @@ object YuXiaJiEngine {
         if (isChiKouTabooDay(m, d)) {
             warnings.add("玉匣赤口日（忌争执交易、防口舌是非）")
         }
+        if (gz.text in SHI_E_DA_BAI) {
+            warnings.add("十恶大败日（无禄空耗之象，大额投资与签重约宜慎重）")
+        }
         if (gz.text in TAN_BING_TABOO) {
             warnings.add("探病忌日（${gz.text}日，原书提示忌探病问疾）")
         }
@@ -404,6 +469,10 @@ object YuXiaJiEngine {
             pengZuGan = PENGZU_STEMS[gz.stemIndex],
             pengZuZhi = PENGZU_BRANCHES[gz.branchIndex],
             pengZuPlainFull = pengZuPlainFull,
+            clashText = clashInfo(gz.branchIndex),
+            dayNobleText = dayNoble(gz.stemIndex),
+            nightNobleText = nightNoble(gz.stemIndex),
+            joyGodMood = joyGodMood(gz.stemIndex),
             auspiciousTags = auspicious,
             tabooWarnings = warnings,
             huangDaoHours = huangDaoHours(gz.branchIndex)
@@ -509,6 +578,76 @@ object YuXiaJiEngine {
             OmenEntry("主有贵人来会相见", "傍晚面热主贵人缘佳，适合虚心请教或维护关键人脉。"),
             OmenEntry("主有酒食不叫自来", "容易被动收获一顿好饭、下午茶或暖心招待。"),
             OmenEntry("主官非词讼不宁事", "提醒谨言慎行、远离是非纠纷，心态放平早点睡。")
+        ),
+        OmenCategory.FLESH_TWITCH to listOf(
+            OmenEntry("主有尊长人来，大吉", "易有长辈、领导或资深前辈带来好消息或关怀。"),
+            OmenEntry("主有吉祥临身，大吉", "吉祥顺遂之兆，保持轻松心态即可。"),
+            OmenEntry("主有凶事化凶为吉", "原本担心的难题或卡点有望出现转机，化险为夷。"),
+            OmenEntry("主有得财事，大吉利", "财运不错，利处理款项、兼职收益或小惊喜。"),
+            OmenEntry("主有凶恶临身，慎防", "提醒今天办事多留余地，防疲劳与意外小磕碰。"),
+            OmenEntry("主有大财见，大吉利", "上午肉颤主偏财与业绩亮点，适合专注推进正事。"),
+            OmenEntry("主有忧疑事，自身吉", "虽然心里略犯嘀咕，但对你本人其实无碍，不必多虑。"),
+            OmenEntry("主有喜事占身则吉", "主顺心好消息将近，心态保持明朗。"),
+            OmenEntry("主有口舌，解之则吉", "提醒沟通时语气柔和一点，退一步立刻风平浪静。"),
+            OmenEntry("主因财起祸事，慎防", "涉及花钱、借贷或利益分配务必算清楚，避免争执。"),
+            OmenEntry("主有行人远来，大吉", "远方朋友、亲人或久等的重要回复即将到达。"),
+            OmenEntry("主有大吉利喜庆事", "晚间肉颤主安乐喜庆，好眠迎好运。")
+        ),
+        OmenCategory.CLOTH_SNAG to listOf(
+            OmenEntry("男主酒食，女主亲事", "主有聚餐口福或亲友相聚的温馨动静。"),
+            OmenEntry("主有忧疑破财之事", "提醒留心小额消费与账单核对，别因心急出错。"),
+            OmenEntry("亲人有至，忧凶不成", "有亲友联络之象，先前担心的小事并不会发生。"),
+            OmenEntry("主酒食交友同会，吉", "适合与好友、同事轻松小聚，人际融洽。"),
+            OmenEntry("主自失财忧灾，慎防", "出门顺手检查包袋、钥匙与手机，谨防小遗失。"),
+            OmenEntry("谨防感情误会，本身无碍", "提醒伴侣或亲近人多坦诚沟通，自身平安无事。"),
+            OmenEntry("主远人至得财，大吉", "易迎来外地客源、合作机会或意外小收益。"),
+            OmenEntry("小惊虚险，化凶为吉", "出门走路开车多留神，终能有惊无险、平安顺遂。"),
+            OmenEntry("主得外财，出入大吉", "利外出跑业务、谈交易或收获额外回馈。"),
+            OmenEntry("主有客至破财，不利", "可能因应酬或招待花点小钱，提前做好预算。"),
+            OmenEntry("主词讼得财，大吉利", "若遇维权、争议或讨账，往往对你有利、能成事。"),
+            OmenEntry("主有喜事得财，大吉", "晚间衣被勾挂主留财留喜，顺心之兆。")
+        ),
+        OmenCategory.DOG_HOWL to listOf(
+            OmenEntry("主有妇人不时争斗", "提醒家庭或团队内部少为鸡毛蒜皮拌嘴，和气生财。"),
+            OmenEntry("主有忧闷忧心之事", "容易因夜深思虑过度而郁闷，放宽心安睡。"),
+            OmenEntry("望夫进财昌，大吉利", "主家宅进财、家人事业顺遂的好兆头。"),
+            OmenEntry("必得财，大吉", "清晨犬吠反主财气动，今天利正经求财与谈业务。"),
+            OmenEntry("主喜事至，大亨通吉", "主顺心喜讯上门，推进事务格外顺利。"),
+            OmenEntry("主有亲人音信至", "很快会收到家人、老友的消息或包裹快递。"),
+            OmenEntry("主逢酒食宴会，大吉", "易有聚餐、下午茶或朋友热情款待。"),
+            OmenEntry("主有家中内外破财", "提醒检查居家水电与网购账单，减少非必要开支。"),
+            OmenEntry("主家宅小口微忧", "提醒多关心家里老人小孩或宠物的身体状况。"),
+            OmenEntry("主进禄必定得财", "傍晚犬鸣主升职加薪或收获实质成果。"),
+            OmenEntry("主有口舌之事，慎防", "晚上少卷入邻里、群聊或家庭争执。"),
+            OmenEntry("主有官非词讼之事", "提醒凡事依规矩办、留好记录，远离麻烦是非。")
+        ),
+        OmenCategory.POT_RING to listOf(
+            OmenEntry("主六畜安好，大吉利", "主居家安稳、宠物与家人平安顺心。"),
+            OmenEntry("主家宅定富贵，大吉", "主家庭运势稳固、积蓄渐丰的好兆头。"),
+            OmenEntry("主家宅微有不宁", "提醒检查厨房燃气水电安全，保持居家整洁安心。"),
+            OmenEntry("主家门防意外波折", "清晨锅鸣提醒出门办事多留心安全，凡事缓一步。"),
+            OmenEntry("主宜田蚕有利，大吉", "现代引申为主业与副业皆有好收成，耕耘见回报。"),
+            OmenEntry("主有福至财来，大吉", "福气与财运双临，适合处理重要财务规划。"),
+            OmenEntry("主官事消散，大吉昌", "原本困扰你的纠纷、投诉或烦心事有望迎刃而解。"),
+            OmenEntry("主有波折之事，慎防", "提醒下午做事稳妥核对，避免因疏忽出纰漏。"),
+            OmenEntry("主远人来昌盛，大吉", "远方亲友、老客户来访联络，带来好消息。"),
+            OmenEntry("主有远行人来，大吉", "久候之人或期待的消息有望在近期抵达。"),
+            OmenEntry("主有小喜亨通，大吉", "主日常小确幸不断，家里氛围温馨和乐。"),
+            OmenEntry("主官事有理，大吉昌", "遇事占理得助，心安无忧。")
+        ),
+        OmenCategory.FIRE_FLARE to listOf(
+            OmenEntry("主感情烦闷之事", "提醒伴侣之间多给彼此耐心，别因小误会憋闷。"),
+            OmenEntry("主家内情绪微隙", "提醒留意家人心情，温和关怀胜过埋怨。"),
+            OmenEntry("主小喜平安，大吉利", "主平安顺遂、小喜临门的好兆头。"),
+            OmenEntry("主得财帛亨通之兆", "利求财、进账或资金流转顺畅。"),
+            OmenEntry("主忧心防小口不适", "提醒留意家中晚辈或自身肠胃健康，饮食清淡。"),
+            OmenEntry("主有喜事酒食相逢", "主聚会欢谈、喜讯伴美食而来。"),
+            OmenEntry("防相争与用火安全", "午间火旺，既要注意用火用电安全，也要防脾气上头。"),
+            OmenEntry("主得财喜昌盛之兆", "财运与喜气同步走旺，适合稳步推进计划。"),
+            OmenEntry("主得财帛会合事吉", "利合作生财、账款回笼或项目促成。"),
+            OmenEntry("主有突发变数之兆", "提醒傍晚核查行程与用火安全，遇变化沉着应对。"),
+            OmenEntry("主忧心终得理之兆", "虽然略感操心，但最终讲得通、站得住理。"),
+            OmenEntry("主身微恙不妨之兆", "提醒防着凉疲劳，早睡休养便很快恢复。")
         )
     )
 

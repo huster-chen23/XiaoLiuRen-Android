@@ -46,6 +46,8 @@ data class MainUiState(
     val isLoading: Boolean = false,
     val thinkingStatusText: String = "",
     val showSettingsDialog: Boolean = false,
+    val showToolboxSheet: Boolean = false,
+    val activeToolboxModule: ToolboxModule? = null,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false
 )
@@ -93,7 +95,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(selectedTab = tab) }
+        _uiState.update { it.copy(selectedTab = tab, activeToolboxModule = null) }
+    }
+
+    fun openToolboxSheet() {
+        _uiState.update { it.copy(showToolboxSheet = true) }
+    }
+
+    fun closeToolboxSheet() {
+        _uiState.update { it.copy(showToolboxSheet = false) }
+    }
+
+    fun openToolboxModule(module: ToolboxModule) {
+        _uiState.update { it.copy(showToolboxSheet = false, activeToolboxModule = module) }
+    }
+
+    fun closeToolboxModule() {
+        _uiState.update { it.copy(activeToolboxModule = null) }
     }
 
     fun shiftBoardDay(delta: Int) {

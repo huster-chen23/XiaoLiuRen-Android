@@ -1,5 +1,6 @@
 package com.xiaoliuren.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,15 +27,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -88,6 +90,10 @@ fun ChatScreen(viewModel: MainViewModel) {
         }
     }
 
+    if (state.activeToolboxModule != null) {
+        BackHandler { viewModel.closeToolboxModule() }
+    }
+
     if (state.showSettingsDialog) {
         SettingsDialog(
             currentSettings = state.settings,
@@ -99,6 +105,15 @@ fun ChatScreen(viewModel: MainViewModel) {
         )
     }
 
+    if (state.showToolboxSheet) {
+        ToolboxGridSheet(
+            onSelectModule = viewModel::openToolboxModule,
+            onDismiss = viewModel::closeToolboxSheet
+        )
+    }
+
+    val activeModule = state.activeToolboxModule
+
     Scaffold(
         containerColor = PaperBackground,
         topBar = {
@@ -108,10 +123,21 @@ fun ChatScreen(viewModel: MainViewModel) {
                         containerColor = PaperBackground,
                         titleContentColor = InkText
                     ),
+                    navigationIcon = {
+                        if (activeModule != null) {
+                            IconButton(onClick = viewModel::closeToolboxModule) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "返回",
+                                    tint = InkText
+                                )
+                            }
+                        }
+                    },
                     title = {
                         Column {
                             Text(
-                                text = when (state.selectedTab) {
+                                text = activeModule?.let { "玉匣工具 · ${it.title}" } ?: when (state.selectedTab) {
                                     AppTab.DAILY_BOARD -> "小六壬 · 今日排盘"
                                     AppTab.OMEN_LOOKUP -> "玉匣记 · 杂占速查"
                                     AppTab.AI_CHAT -> "AI 问事顾问"
@@ -120,11 +146,11 @@ fun ChatScreen(viewModel: MainViewModel) {
                                 color = VermilionPrimary
                             )
                             Text(
-                                text = when (state.selectedTab) {
+                                text = activeModule?.shortDesc ?: when (state.selectedTab) {
                                     AppTab.DAILY_BOARD -> "纯本地秒开 · 全天12时辰 + 《玉匣记》择日"
-                                    AppTab.OMEN_LOOKUP -> "《绘图全本玉匣记·卷四》十二时辰原典"
+                                    AppTab.OMEN_LOOKUP -> "《绘图全本玉匣记·卷四》12类时辰原典"
                                     AppTab.AI_CHAT -> if (state.settings.isConfigured) {
-                                        "智谱 ${state.settings.model} · 工具排盘已就绪"
+                                        "智谱 ${state.settings.model} · 已接入玉匣全库工具"
                                     } else {
                                         "未填智谱 Key（点右上角设置配置 ${state.settings.model}）"
                                     }
@@ -135,7 +161,15 @@ fun ChatScreen(viewModel: MainViewModel) {
                         }
                     },
                     actions = {
-                        if (state.selectedTab == AppTab.AI_CHAT) {
+                        // 工具箱图标（位于刷新图标左侧，点击弹出 3×3 九宫格小图标抽屉）
+                        IconButton(onClick = viewModel::openToolboxSheet) {
+                            Icon(
+                                imageVector = Icons.Rounded.Widgets,
+                                contentDescription = "玉匣记工具箱",
+                                tint = VermilionPrimary
+                            )
+                        }
+                        if (activeModule == null && state.selectedTab == AppTab.AI_CHAT) {
                             IconButton(onClick = viewModel::runLocalInstantDivination) {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
@@ -150,7 +184,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                     tint = MutedInk
                                 )
                             }
-                        } else {
+                        } else if (activeModule == null) {
                             IconButton(onClick = viewModel::refreshCalendar) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
@@ -178,7 +212,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                     .background(IvorySurface)
                     .imePadding()
             ) {
-                if (state.selectedTab == AppTab.AI_CHAT) {
+                if (activeModule == null && state.selectedTab == AppTab.AI_CHAT) {
                     HorizontalDivider(color = SubtleBorder)
                     Row(
                         modifier = Modifier
@@ -188,10 +222,11 @@ fun ChatScreen(viewModel: MainViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val quickPrompts = listOf(
-                            "今天帮我算一下",
                             "今天哪个时辰最适合谈事？",
-                            "看看今日财神与求财方位",
-                            "刚才左眼皮跳了怎么解？"
+                            "帮我挑未来30天搬家吉日",
+                            "昨晚梦见蛇和大水怎么解？",
+                            "1998年男生今年九曜运势",
+                            "男龙女鸡属相配婚如何？"
                         )
                         quickPrompts.forEach { prompt ->
                             Surface(
@@ -300,7 +335,13 @@ fun ChatScreen(viewModel: MainViewModel) {
             }
         }
     ) { innerPadding ->
-        when (state.selectedTab) {
+        if (activeModule != null) {
+            ToolboxDetailScreen(
+                module = activeModule,
+                currentCalendar = state.currentCalendar,
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else when (state.selectedTab) {
             AppTab.DAILY_BOARD -> DailyBoardScreen(
                 result = state.boardResult,
                 dayOffset = state.boardDayOffset,

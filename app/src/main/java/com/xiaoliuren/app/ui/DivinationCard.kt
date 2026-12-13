@@ -499,6 +499,26 @@ fun YuXiaJiDailyCard(
                 lineHeight = 16.sp,
                 color = MutedInk
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFF6F1E7)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "冲煞：${info.clashText} · 喜神：${info.joyGodMood}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkText
+                    )
+                    Text(
+                        text = "日贵人(白天)：${info.dayNobleText} ｜ 夜贵人(晚间)：${info.nightNobleText}",
+                        fontSize = 10.5.sp,
+                        color = MutedInk
+                    )
+                }
+            }
 
             // Taboo warnings (杨公忌 / 月忌 / 赤口 / 探病忌)
             if (info.tabooWarnings.isNotEmpty()) {
