@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -72,6 +73,7 @@ import java.time.LocalDate
 fun FullSpiritsAuditPage(
     cal: CalendarSnapshot,
     onInspectDateOnBoard: (LocalDate) -> Unit = {},
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var targetDate by remember(cal.effectiveDate) { mutableStateOf(cal.effectiveDate) }
@@ -179,6 +181,19 @@ fun FullSpiritsAuditPage(
                         fontSize = 11.sp,
                         color = MutedInk
                     )
+                    OutlinedButton(
+                        onClick = {
+                            val hitNames = report.hitDeepTaboos.joinToString("、") { it.name }.ifBlank { "无" }
+                            onAskAi("请帮我解读 ${report.snapshot.effectiveSolarDateText}（${report.snapshot.lunarDate.shortText} ${report.snapshot.dayGanZhi.text}日）的《玉匣记》全神煞深度体检报告：命中冷门深煞【$hitNames】，今天日常工作和生活需要注意什么？")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("让 AI 解读当日神煞体检与化解建议", fontSize = 11.5.sp)
+                    }
                 }
             }
         }
@@ -316,21 +331,29 @@ fun ZhugeTravelInteractiveCard(
                 }
             }
 
-            // Month/Day quick steppers (synced with whole TravelAlmanacPage)
+            // Month/Day compact steppers (zero 64dp Material bloat — never crushes or wraps!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = { onMonthDayChange(if (lunarMonth > 1) lunarMonth - 1 else 12, lunarDay) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("-月", fontSize = 11.sp) }
-                    Text("农历${lunarMonth}月", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = InkText)
-                    OutlinedButton(onClick = { onMonthDayChange(if (lunarMonth < 12) lunarMonth + 1 else 1, lunarDay) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+月", fontSize = 11.sp) }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CompactStepButton("-月", { onMonthDayChange(if (lunarMonth > 1) lunarMonth - 1 else 12, lunarDay) })
+                    Text("农历${lunarMonth}月", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkText, maxLines = 1, softWrap = false)
+                    CompactStepButton("+月", { onMonthDayChange(if (lunarMonth < 12) lunarMonth + 1 else 1, lunarDay) })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = { onMonthDayChange(lunarMonth, if (lunarDay > 1) lunarDay - 1 else 30) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("-日", fontSize = 11.sp) }
-                    Text(LunarCalendar.formatLunarDay(lunarDay), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = InkText)
-                    OutlinedButton(onClick = { onMonthDayChange(lunarMonth, if (lunarDay < 30) lunarDay + 1 else 1) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+日", fontSize = 11.sp) }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CompactStepButton("-日", { onMonthDayChange(lunarMonth, if (lunarDay > 1) lunarDay - 1 else 30) })
+                    Text(LunarCalendar.formatLunarDay(lunarDay), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkText, maxLines = 1, softWrap = false)
+                    CompactStepButton("+日", { onMonthDayChange(lunarMonth, if (lunarDay < 30) lunarDay + 1 else 1) })
                 }
             }
 
@@ -495,42 +518,69 @@ fun DeepMarriageAutoColumn(
         ) {
             Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("《嫁娶周堂图》逐日查表（卷三 p.163）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                // Stacked cleanly into 2 spacious rows — zero horizontal crushing!
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = zhouTangBigMonth,
-                            onClick = { zhouTangBigMonth = true },
-                            label = { Text("大月(30天)", fontSize = 11.sp) }
-                        )
-                        FilterChip(
-                            selected = !zhouTangBigMonth,
-                            onClick = {
-                                zhouTangBigMonth = false
-                                if (zhouTangDay > 29) zhouTangDay = 29
-                            },
-                            label = { Text("小月(29天)", fontSize = 11.sp) }
-                        )
+                    FilterChip(
+                        selected = zhouTangBigMonth,
+                        onClick = { zhouTangBigMonth = true },
+                        label = { Text("大月 (30天)", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = !zhouTangBigMonth,
+                        onClick = {
+                            zhouTangBigMonth = false
+                            if (zhouTangDay > 29) zhouTangDay = 29
+                        },
+                        label = { Text("小月 (29天)", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactStepButton(
+                        label = "-5日",
+                        onClick = { zhouTangDay = ((zhouTangDay - 6 + maxZtDay) % maxZtDay) + 1 }
+                    )
+                    CompactStepButton(
+                        label = "-1日",
+                        onClick = { zhouTangDay = if (zhouTangDay > 1) zhouTangDay - 1 else maxZtDay }
+                    )
+                    Surface(
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        color = IvorySurface,
+                        border = BorderStroke(1.dp, SubtleBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "农历${LunarCalendar.formatLunarDay(zhouTangDay.coerceIn(1, maxZtDay))}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = InkText,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(
-                            onClick = { zhouTangDay = if (zhouTangDay > 1) zhouTangDay - 1 else maxZtDay },
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) { Text("-", fontSize = 12.sp) }
-                        Text(
-                            text = "农历${LunarCalendar.formatLunarDay(zhouTangDay.coerceIn(1, maxZtDay))}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = InkText
-                        )
-                        OutlinedButton(
-                            onClick = { zhouTangDay = if (zhouTangDay < maxZtDay) zhouTangDay + 1 else 1 },
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) { Text("+", fontSize = 12.sp) }
-                    }
+                    CompactStepButton(
+                        label = "+1日",
+                        onClick = { zhouTangDay = if (zhouTangDay < maxZtDay) zhouTangDay + 1 else 1 }
+                    )
+                    CompactStepButton(
+                        label = "+5日",
+                        onClick = { zhouTangDay = ((zhouTangDay + 4) % maxZtDay) + 1 }
+                    )
                 }
                 Text(
                     text = ztInfo.verdictText,

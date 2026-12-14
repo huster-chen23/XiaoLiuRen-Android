@@ -72,6 +72,7 @@ import com.xiaoliuren.app.core.LunarCalendar
 import com.xiaoliuren.app.core.MansionInfo
 import com.xiaoliuren.app.core.Palace
 import com.xiaoliuren.app.core.SixtyJiaziLookupEngine
+import com.xiaoliuren.app.core.SmartChineseSearch
 import com.xiaoliuren.app.core.TravelAlmanacEngine
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
@@ -369,6 +370,7 @@ private fun MiniPalaceBox(label: String, palace: Palace, modifier: Modifier, hig
 @Composable
 fun SixtyJiaziWorkbenchPage(
     cal: CalendarSnapshot,
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedIdx by remember { mutableIntStateOf(cal.dayGanZhi.index) }
@@ -395,12 +397,23 @@ fun SixtyJiaziWorkbenchPage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "${profile.ganZhi.text}日（第${profile.index + 1}甲子 · ${profile.ganZhi.naYin}）",
-                            fontSize = 16.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = VermilionPrimary
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${profile.ganZhi.text}日（第${profile.index + 1}甲子 · ${profile.ganZhi.naYin}）",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = VermilionPrimary
+                            )
+                            if (selectedIdx != cal.dayGanZhi.index) {
+                                Text(
+                                    text = "点击回到今日「${cal.dayGanZhi.text}日」 ›",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = JadeGood,
+                                    modifier = Modifier.clickable { selectedIdx = cal.dayGanZhi.index }
+                                )
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = if (profile.xuZhenjunTag.contains("大吉")) JadeBg else if (profile.xuZhenjunTag.contains("大凶")) CrimsonBg else GoldBg
@@ -435,6 +448,18 @@ fun SixtyJiaziWorkbenchPage(
                     HorizontalDivider(color = SubtleBorder)
                     Text("• 彭祖百忌：${profile.pengZuOriginal}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkText)
                     Text("💡 白话：${profile.pengZuPlain}", fontSize = 11.sp, lineHeight = 16.sp, color = MutedInk)
+                    OutlinedButton(
+                        onClick = {
+                            onAskAi("请结合《玉匣记》详细讲解「${profile.ganZhi.text}日」（纳音${profile.ganZhi.naYin}，许真君断语：${profile.xuZhenjunTag}）适合做什么、忌讳什么，以及现代日常生活怎么参考。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("让 AI 深度解读「${profile.ganZhi.text}日」宜忌", fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -503,14 +528,16 @@ fun SixtyJiaziWorkbenchPage(
     }
 }
 
-// ==================== 3. 二十八宿名将原图典藏馆（全部28幅木刻插画） ====================
+// ==================== 3. 二十八宿名将原图典藏馆（全部28幅木刻插画 + 搜索 + 问AI） ====================
 
 @Composable
 fun TwentyEightMansionsGalleryPage(
     cal: CalendarSnapshot,
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var groupFilter by remember { mutableStateOf("全部") }
+    var searchQuery by remember { mutableStateOf("") }
     var selectedMansion by remember { mutableStateOf<MansionInfo?>(null) }
     var zoomMansion by remember { mutableStateOf<MansionInfo?>(null) }
 
@@ -518,8 +545,20 @@ fun TwentyEightMansionsGalleryPage(
         YuXiaJiEngine.mansion(cal.dayGanZhi.branchIndex, cal.effectiveDate.dayOfWeek)
     }
     val allMansions = remember { YuXiaJiEngine.allMansionsInBookOrder() }
-    val filtered = remember(groupFilter, allMansions) {
-        if (groupFilter == "全部") allMansions else allMansions.filter { it.palaceGroup == groupFilter }
+    val filtered = remember(groupFilter, searchQuery, allMansions) {
+        val pool = if (groupFilter == "全部") allMansions else allMansions.filter { it.palaceGroup == groupFilter }
+        val q = searchQuery.trim()
+        if (q.isEmpty()) pool
+        else pool.mapNotNull { m ->
+            val sc = SmartChineseSearch.scoreRecord(
+                rawQuery = q,
+                primaryTitle = m.name,
+                keywords = listOf(m.palaceGroup, if (m.isAuspicious) "吉" else "慎"),
+                originalText = m.poemCouple,
+                plainNote = m.plainMeaning
+            )
+            if (sc > 0) m to sc else null
+        }.sortedByDescending { it.second }.map { it.first }
     }
 
     if (zoomMansion != null) {
@@ -536,6 +575,7 @@ fun TwentyEightMansionsGalleryPage(
         val m = selectedMansion!!
         AlertDialog(
             onDismissRequest = { selectedMansion = null },
+            containerColor = IvorySurface,
             title = { Text("${m.name}（${m.palaceGroup}）", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -567,17 +607,46 @@ fun TwentyEightMansionsGalleryPage(
                 }) { Text("放大原画") }
             },
             dismissButton = {
-                TextButton(onClick = { selectedMansion = null }) { Text("关闭") }
+                Row {
+                    TextButton(onClick = {
+                        selectedMansion = null
+                        onAskAi("请详细讲解《玉匣记·卷一》中的「${m.name}」（${m.palaceGroup}）星宿值日吉凶、对应东汉云台二十八将典故以及现代生活参考。")
+                    }) { Text("问 AI") }
+                    TextButton(onClick = { selectedMansion = null }) { Text("关闭") }
+                }
             }
         )
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("搜二十八宿（如：角木蛟、青龙、招财、文昌、吉）", fontSize = 12.sp) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = VermilionPrimary,
+                unfocusedBorderColor = SubtleBorder,
+                focusedContainerColor = IvorySurface,
+                unfocusedContainerColor = IvorySurface
+            ),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("全部", "东方青龙", "北方玄武", "西方白虎", "南方朱雀").forEach { g ->
@@ -591,7 +660,7 @@ fun TwentyEightMansionsGalleryPage(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Today's Mansion Hero Card with original woodblock illustration
-            if (groupFilter == "全部") {
+            if (groupFilter == "全部" && searchQuery.isBlank()) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { zoomMansion = todayMansion },
@@ -626,66 +695,150 @@ fun TwentyEightMansionsGalleryPage(
             }
 
             // 2-column gallery of all 28 woodblock portraits
-            items(filtered.chunked(2)) { pair ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEach { m ->
-                        val isToday = m.name == todayMansion.name
-                        Card(
-                            modifier = Modifier.weight(1f).clickable { selectedMansion = m },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = if (isToday) HighlightRowBg else IvorySurface),
-                            border = BorderStroke(1.dp, if (isToday) VermilionPrimary else SubtleBorder)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1.25f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ArtPaperBg),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AssetBitmapImage(
-                                        assetPath = YuXiaJiAssetRepository.mansionPortraitAsset(m.name),
-                                        contentDescription = m.name,
-                                        contentScale = ContentScale.Fit,
-                                        sampleSize = 2,
-                                        modifier = Modifier.fillMaxSize().padding(3.dp)
-                                    )
+            if (filtered.isEmpty()) {
+                item {
+                    EmptySearchState(
+                        query = searchQuery,
+                        hint = "可搜索星宿名（如 角、房、尾、张）、四象（青龙/白虎/朱雀/玄武）或「吉」。",
+                        onClear = { searchQuery = ""; groupFilter = "全部" }
+                    )
+                }
+            } else {
+                items(filtered.chunked(2)) { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { m ->
+                            val isToday = m.name == todayMansion.name
+                            Card(
+                                modifier = Modifier.weight(1f).clickable { selectedMansion = m },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = if (isToday) HighlightRowBg else IvorySurface),
+                                border = BorderStroke(1.dp, if (isToday) VermilionPrimary else SubtleBorder)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1.25f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ArtPaperBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AssetBitmapImage(
+                                            assetPath = YuXiaJiAssetRepository.mansionPortraitAsset(m.name),
+                                            contentDescription = m.name,
+                                            contentScale = ContentScale.Fit,
+                                            sampleSize = 2,
+                                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(m.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkText)
+                                        Text(
+                                            text = if (m.isAuspicious) "吉" else "慎",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (m.isAuspicious) JadeGood else CrimsonBad
+                                        )
+                                    }
+                                    Text(m.plainMeaning, fontSize = 10.sp, lineHeight = 14.sp, color = MutedInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                Spacer(modifier = Modifier.height(5.dp))
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(m.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkText)
-                                    Text(
-                                        text = if (m.isAuspicious) "吉" else "慎",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (m.isAuspicious) JadeGood else CrimsonBad
-                                    )
-                                }
-                                Text(m.plainMeaning, fontSize = 10.sp, lineHeight = 14.sp, color = MutedInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
-                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
-// ==================== 4. 诸佛神圣圣诞与准提十斋日完整年历（卷一 p.23-50） ====================
+// ==================== 4. 诸佛神圣圣诞与准提十斋日完整年历（自动定位当前月 + 倒计时 + 民俗白话 + 问AI） ====================
+
+private fun deityCulturalNote(title: String): String = when {
+    title.contains("玉皇") -> "传统「天公生」大日子，民间讲究敬天祈福、许下新年顺遂心愿。"
+    title.contains("观世音") || title.contains("观音") -> "观音菩萨三大香会日之一，民间素有吃素祈安、行善积福的温厚习俗。"
+    title.contains("玄坛") || title.contains("财神") -> "传统迎财神吉辰，寓意诚实守信生财、事业进益顺遂。"
+    title.contains("妈祖") || title.contains("天后") -> "海上护航圣母诞辰，沿海民俗祈愿出行平安、风调雨顺。"
+    title.contains("关圣") || title.contains("关帝") -> "武圣关公圣诞，象征忠义守信与商道公正，传统商号多敬拜。"
+    title.contains("灶君") || title.contains("祭灶") -> "传统小年祭灶习俗，整理厨灶辞旧迎新，祈愿家宅烟火安稳丰足。"
+    title.contains("福德") || title.contains("土地") -> "土地公圣诞（二月初二亦称龙抬头），祈愿邻里和睦、家宅安康。"
+    title.contains("上元") || title.contains("天官") -> "上元佳节（元宵）天官赐福之辰，传统赏灯团圆祈福。"
+    title.contains("中元") || title.contains("地官") -> "中元节地官赦罪之辰，慎终追远、感念先辈的传统孝亲节。"
+    title.contains("下元") || title.contains("水官") -> "下元节水官解厄之辰，寓意消灾解忧、迎接岁末安宁。"
+    title.contains("释迦") || title.contains("浴佛") -> "佛教浴佛节，象征涤荡内心尘垢、保持清净平和心态。"
+    title.contains("弥勒") -> "新春正月初一弥勒佛圣诞，寓意大肚能容、笑口常开迎新年。"
+    title.contains("地藏") -> "传统缅怀祈福之辰，重在感恩长辈、积德行善。"
+    title.contains("阿弥陀") -> "冬月佛诞吉日，传统以静心念善、平和安神为主。"
+    title.contains("腊") -> "《玉匣记·卷一》道教五腊吉辰（天腊/地腊/道德腊/民岁腊/王侯腊），宜修身静心、感恩团聚。"
+    title.contains("重阳") -> "九九重阳敬老登高之节，传统佩戴茱萸、关爱家中长辈。"
+    title.contains("端午") -> "仲夏驱邪避疫传统佳节，宜佩艾草、吃粽子、注意防暑祛湿。"
+    title.contains("中秋") -> "月满人团圆之辰，古代亦祭月祈愿家庭和美安康。"
+    else -> "源自《绘图全本玉匣记·卷一》传统节俗年历，点此可让 AI 详解来历与典故。"
+}
 
 @Composable
 fun DeityAndZhaiCalendarPage(
     cal: CalendarSnapshot,
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedMonth by remember { mutableIntStateOf(0) } // 0 = 全部
+    // Auto-locate to CURRENT lunar month on open!
+    var selectedMonth by remember(cal.lunarDate.month) { mutableIntStateOf(cal.lunarDate.month) }
+    var categoryFilter by remember { mutableStateOf("全部") }
     var query by remember { mutableStateOf("") }
-    val list = remember(query, selectedMonth) { YuXiaJiAssetRepository.searchDeities(query, selectedMonth) }
-    val todayFeasts = remember(cal.lunarDate.month, cal.lunarDate.day) {
-        YuXiaJiAssetRepository.deitiesForLunarDate(cal.lunarDate.month, cal.lunarDate.day)
+
+    val allDeities = remember { YuXiaJiAssetRepository.allDeities() }
+    val tenZhaiDays = remember { listOf(1, 8, 14, 15, 18, 23, 24, 28, 29, 30) }
+    val curM = cal.lunarDate.month
+    val curD = cal.lunarDate.day
+    val isTodayZhai = curD in tenZhaiDays
+    val nextZhaiDay = remember(curD) { tenZhaiDays.firstOrNull { it > curD } ?: 1 }
+    val daysToNextZhai = remember(curM, curD, cal.lunarDate.year) {
+        if (isTodayZhai) 0
+        else if (nextZhaiDay > curD) nextZhaiDay - curD
+        else LunarCalendar.lunarMonthDays(cal.lunarDate.year, curM) - curD + 1
+    }
+
+    val todayFeasts = remember(curM, curD) {
+        YuXiaJiAssetRepository.deitiesForLunarDate(curM, curD)
+    }
+
+    // Find exact next upcoming feast from today across the next 365 solar days
+    val upcomingFeast = remember(cal.effectiveDate, allDeities) {
+        var found: Pair<Int, com.xiaoliuren.app.core.DeityFeastRecord>? = null
+        for (offset in 1..60) {
+            val l = LunarCalendar.toLunar(cal.effectiveDate.plusDays(offset.toLong()))
+            val hit = YuXiaJiAssetRepository.deitiesForLunarDate(l.month, l.day).firstOrNull()
+            if (hit != null) {
+                found = offset to hit
+                break
+            }
+        }
+        found
+    }
+
+    // If user types a query, search across all months automatically if current month has 0 hits
+    val rawList = remember(query, selectedMonth) {
+        val primary = YuXiaJiAssetRepository.searchDeities(query, selectedMonth)
+        if (query.isNotBlank() && selectedMonth != 0 && primary.isEmpty()) {
+            YuXiaJiAssetRepository.searchDeities(query, 0)
+        } else {
+            primary
+        }
+    }
+    val list = remember(rawList, categoryFilter) {
+        if (categoryFilter == "全部") rawList
+        else rawList.filter { rec ->
+            when (categoryFilter) {
+                "三元五腊" -> rec.title.contains("元") || rec.title.contains("腊") || rec.category.contains("腊")
+                "热门节俗" -> rec.title.contains("观") || rec.title.contains("财") || rec.title.contains("玉皇") ||
+                    rec.title.contains("关圣") || rec.title.contains("妈祖") || rec.title.contains("灶") ||
+                    rec.title.contains("土地") || rec.title.contains("佛") || rec.title.contains("端午") ||
+                    rec.title.contains("中秋") || rec.title.contains("重阳")
+                else -> true
+            }
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -712,6 +865,7 @@ fun DeityAndZhaiCalendarPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
         )
 
+        // Month selector with current month highlighted first + Full Year
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -719,10 +873,38 @@ fun DeityAndZhaiCalendarPage(
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            FilterChip(selected = selectedMonth == 0, onClick = { selectedMonth = 0 }, label = { Text("全年(${YuXiaJiAssetRepository.allDeities().size})", fontSize = 11.5.sp) })
+            FilterChip(
+                selected = selectedMonth == curM,
+                onClick = { selectedMonth = curM },
+                label = { Text("本月(${cal.lunarDate.monthText})", fontSize = 11.5.sp) }
+            )
+            FilterChip(
+                selected = selectedMonth == 0,
+                onClick = { selectedMonth = 0 },
+                label = { Text("全年(${allDeities.size})", fontSize = 11.5.sp) }
+            )
             val mLabels = listOf("正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月")
             mLabels.forEachIndexed { i, ml ->
-                FilterChip(selected = selectedMonth == i + 1, onClick = { selectedMonth = i + 1 }, label = { Text(ml, fontSize = 11.5.sp) })
+                val mNum = i + 1
+                if (mNum != curM) {
+                    FilterChip(
+                        selected = selectedMonth == mNum,
+                        onClick = { selectedMonth = mNum },
+                        label = { Text(ml, fontSize = 11.5.sp) }
+                    )
+                }
+            }
+        }
+
+        // Category sub-filters
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("全部", "热门节俗", "三元五腊").forEach { c ->
+                FilterChip(selected = categoryFilter == c, onClick = { categoryFilter = c }, label = { Text(c, fontSize = 11.sp) })
             }
         }
 
@@ -731,62 +913,132 @@ fun DeityAndZhaiCalendarPage(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Live Today + Ten-Zhai + Next Upcoming Feast Countdown Card
             item {
                 Card(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = GoldBg),
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f))
+                    border = BorderStroke(1.2.dp, GoldAccent.copy(alpha = 0.45f))
                 ) {
-                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("准提十斋日（卷一 p.50）：每月初一、初八、十四、十五、十八、廿三、廿四、廿八、廿九、三十", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                        val todayStr = if (todayFeasts.isNotEmpty()) {
-                            "今日（${cal.lunarDate.shortText}）恰逢：${todayFeasts.joinToString("；") { it.title }}"
-                        } else {
-                            "今日（${cal.lunarDate.shortText}）常规日；点击上方月份可查看全年三元五腊与神诞。"
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("今日 · ${cal.lunarDate.shortText}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isTodayZhai) JadeGood else SoftCardBg
+                            ) {
+                                Text(
+                                    text = if (isTodayZhai) "今日恰逢十斋日" else "距十斋日(${LunarCalendar.formatLunarDay(nextZhaiDay)}) ${daysToNextZhai}天",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isTodayZhai) Color.White else InkText,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
                         }
-                        Text(todayStr, fontSize = 11.5.sp, color = InkText)
+
+                        if (todayFeasts.isNotEmpty()) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = JadeBg) {
+                                Text(
+                                    text = "🕯️ 今日正值：${todayFeasts.joinToString("；") { it.title }}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = JadeGood,
+                                    modifier = Modifier.fillMaxWidth().padding(8.dp)
+                                )
+                            }
+                        }
+
+                        if (upcomingFeast != null) {
+                            val (daysLeft, nextRec) = upcomingFeast
+                            Text(
+                                text = "⏰ 最近即将到来：还有 $daysLeft 天 → ${nextRec.dateLabel}「${nextRec.title}」",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkText
+                            )
+                        }
+
+                        HorizontalDivider(color = SubtleBorder)
+                        Text(
+                            text = "准提十斋日（卷一 p.50）：初一、初八、十四、十五、十八、廿三、廿四、廿八、廿九、三十（古俗宜清淡素食、修心养气）。",
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.sp,
+                            color = MutedInk
+                        )
                     }
                 }
+            }
+
+            item {
+                val scopeLabel = if (selectedMonth == 0) "全年" else "农历${selectedMonth}月"
+                Text(
+                    text = "当前显示：$scopeLabel · 共 ${list.size} 条（点击任意条目可让 AI 讲典故习俗）",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = JadeGood
+                )
             }
 
             if (list.isEmpty()) {
                 item {
                     EmptySearchState(
                         query = query,
-                        hint = "试试搜「观音」「财神」「关公」「妈祖」「十斋日」或切换到「全年」。",
+                        hint = "试试搜「观音」「财神」「关公」「妈祖」或切换到「全年(${allDeities.size})」。",
                         onClear = {
                             query = ""
+                            categoryFilter = "全部"
                             selectedMonth = 0
-                        }
+                        },
+                        onAskAi = if (query.isNotBlank()) {
+                            { onAskAi("请查《玉匣记·卷一》并介绍关于「${query.trim()}」的传统神诞日期与文化典故。") }
+                        } else null
                     )
                 }
             } else {
                 items(list) { rec ->
-                    val isToday = rec.month == cal.lunarDate.month && rec.day == cal.lunarDate.day
+                    val isToday = rec.month == curM && rec.day == curD
+                    val isPastInCurrentMonth = rec.month == curM && rec.day < curD
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onAskAi("请用通俗有趣的话给我讲讲《玉匣记·卷一》中「${rec.dateLabel} · ${rec.title}」的传统文化来历、典故故事与民间习俗。")
+                            },
+                        shape = RoundedCornerShape(11.dp),
                         color = if (isToday) HighlightRowBg else IvorySurface,
-                        border = BorderStroke(1.dp, if (isToday) VermilionPrimary else SubtleBorder)
+                        border = BorderStroke(if (isToday) 1.3.dp else 1.dp, if (isToday) VermilionPrimary else SubtleBorder)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = if (isToday) VermilionPrimary else JadeBg) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = if (isToday) VermilionPrimary else if (isPastInCurrentMonth) SoftCardBg else JadeBg) {
+                                    Text(
+                                        text = if (isToday) "${rec.dateLabel} · 今日" else rec.dateLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isToday) Color.White else if (isPastInCurrentMonth) MutedInk else JadeGood,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = rec.dateLabel,
-                                    fontSize = 11.5.sp,
+                                    text = rec.title,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isToday) Color.White else JadeGood,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    color = InkText,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(rec.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkText)
-                                Text(rec.category, fontSize = 10.sp, color = MutedInk)
-                            }
+                            Text(
+                                text = deityCulturalNote(rec.title),
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = MutedInk
+                            )
                         }
                     }
                 }
@@ -795,11 +1047,12 @@ fun DeityAndZhaiCalendarPage(
     }
 }
 
-// ==================== 5. 卷二出行择吉全攻略（上下联动 + 诸葛武侯出行图原页） ====================
+// ==================== 5. 卷二出行择吉全攻略（支持公历月历选日 + 上下同步 + 龙神会日核验 + 问AI） ====================
 
 @Composable
 fun TravelAlmanacPage(
     cal: CalendarSnapshot,
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lunarMonthLabels = remember {
@@ -807,13 +1060,34 @@ fun TravelAlmanacPage(
     }
     var selectedMonth by remember(cal.lunarDate.month) { mutableIntStateOf(cal.lunarDate.month) }
     var selectedDay by remember(cal.lunarDate.day) { mutableIntStateOf(cal.lunarDate.day) }
+    var pickedSolarDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
     val selectedMonthText = lunarMonthLabels[(selectedMonth - 1).coerceIn(0, 11)]
     val isToday = selectedMonth == cal.lunarDate.month && selectedDay == cal.lunarDate.day
 
     val travel = remember(selectedMonth, selectedDay) {
         TravelAlmanacEngine.forMonthAndDay(selectedMonth, selectedDay, selectedMonthText)
     }
+    val selectedDayText = LunarCalendar.formatLunarDay(selectedDay)
+    val hitsDragonGod = remember(travel.dragonGodDays, selectedDayText) {
+        travel.dragonGodDays.contains(selectedDayText)
+    }
     var zoomPageAsset by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    if (showDatePicker) {
+        MonthCalendarPickerDialog(
+            selectedDate = pickedSolarDate ?: cal.effectiveDate,
+            onSelectDate = { picked ->
+                pickedSolarDate = picked
+                val l = LunarCalendar.toLunar(picked)
+                selectedMonth = l.month
+                selectedDay = l.day
+                showDatePicker = false
+            },
+            onDismiss = { showDatePicker = false }
+        )
+    }
 
     if (zoomPageAsset != null) {
         ZoomableAssetViewerDialog(
@@ -828,16 +1102,35 @@ fun TravelAlmanacPage(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Quick solar calendar date picker strip
+        item {
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = pickedSolarDate?.let { "已选出行日：${LunarCalendar.formatSolarDate(it)}（${selectedMonthText}${selectedDayText} · 点此重选）" }
+                        ?: "按公历月历选计划出行日期（当前：${selectedMonthText}${selectedDayText}）",
+                    fontSize = 12.sp
+                )
+            }
+        }
+
         item {
             ZhugeTravelInteractiveCard(
                 lunarMonth = selectedMonth,
                 lunarDay = selectedDay,
                 onMonthDayChange = { m, d ->
+                    pickedSolarDate = null
                     selectedMonth = m
                     selectedDay = d
                 },
                 isToday = isToday,
                 onResetToday = {
+                    pickedSolarDate = null
                     selectedMonth = cal.lunarDate.month
                     selectedDay = cal.lunarDate.day
                 }
@@ -851,11 +1144,16 @@ fun TravelAlmanacPage(
                 border = BorderStroke(1.2.dp, GoldAccent.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("${travel.lunarMonthText}出行择吉总诀（卷二 p.115-119 · 已随上方月份联动）", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                    Text("${travel.lunarMonthText}出行择吉总诀（卷二 p.115-119 · 已联动）", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
                     Text("• 逐月出行吉日：${travel.monthBestBranches}", fontSize = 12.5.sp, color = InkText)
                     Text("• 本月天翻地覆时（忌出行）：${travel.tianFanDiFuHours}", fontSize = 12.5.sp, color = CrimsonBad, fontWeight = FontWeight.Medium)
                     Text("• 《碧玉经》方位提示：${travel.biYuJingTaboo}", fontSize = 12.sp, color = InkText)
-                    Text("• 许真君龙神会日（忌行船防风浪）：${travel.dragonGodDays}", fontSize = 12.sp, color = MutedInk)
+                    Text(
+                        text = "• 许真君龙神会日（忌行船防风浪）：${travel.dragonGodDays}" + if (hitsDragonGod) "  ⚠️ 所选「$selectedDayText」恰逢龙神会日！" else "",
+                        fontSize = 12.sp,
+                        fontWeight = if (hitsDragonGod) FontWeight.Bold else FontWeight.Normal,
+                        color = if (hitsDragonGod) CrimsonBad else MutedInk
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -876,6 +1174,18 @@ fun TravelAlmanacPage(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("四纵五横护行图", fontSize = 11.5.sp, maxLines = 1)
                         }
+                    }
+                    Button(
+                        onClick = {
+                            val dLabel = pickedSolarDate?.let { "${LunarCalendar.formatSolarDate(it)}（${selectedMonthText}${selectedDayText}）" } ?: "农历${selectedMonthText}${selectedDayText}"
+                            onAskAi("我打算在 $dLabel 出行/出差，请结合《玉匣记》诸葛武侯出行图、天翻地覆时和十二时出行吉凶方向，帮我规划最佳出发时辰和行程注意事项。")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("让 AI 规划此次出行吉时与行程提醒", fontSize = 12.sp)
                     }
                 }
             }

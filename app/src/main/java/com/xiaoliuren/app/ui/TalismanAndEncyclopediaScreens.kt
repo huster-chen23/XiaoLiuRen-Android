@@ -432,7 +432,9 @@ fun FullBookEncyclopediaPage(
     val context = LocalContext.current
     var mode by remember { mutableIntStateOf(0) } // 0 = 全文检索阅读, 1 = 原书经典图谱
     var query by remember { mutableStateOf("") }
+    var diagramQuery by remember { mutableStateOf("") }
     var selectedVolume by remember { mutableStateOf("全部") }
+    var selectedDiagramVolume by remember { mutableStateOf("全部") }
     var readingChapter by remember { mutableStateOf<BookChapter?>(null) }
     var viewingDiagram by remember { mutableStateOf<ClassicBookDiagram?>(null) }
     var readerFontSize by remember { mutableFloatStateOf(15f) } // 13f / 15f / 18f
@@ -440,7 +442,25 @@ fun FullBookEncyclopediaPage(
     val allChapters = remember { YuXiaJiAssetRepository.allChapters() }
     val volumes = remember { YuXiaJiAssetRepository.volumes() }
     val hits = remember(query, selectedVolume) {
-        YuXiaJiAssetRepository.searchFullBook(query, selectedVolume, limit = 150)
+        YuXiaJiAssetRepository.searchFullBook(query, selectedVolume, limit = 200)
+    }
+    val filteredDiagrams = remember(diagramQuery, selectedDiagramVolume) {
+        val pool = if (selectedDiagramVolume == "全部") {
+            YuXiaJiAssetRepository.CLASSIC_DIAGRAMS
+        } else {
+            YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.filter { it.volume == selectedDiagramVolume }
+        }
+        val q = diagramQuery.trim()
+        if (q.isEmpty()) pool
+        else pool.mapNotNull { dg ->
+            val sc = SmartChineseSearch.scoreRecord(
+                rawQuery = q,
+                primaryTitle = dg.title,
+                originalText = dg.plainNote,
+                categoryTag = dg.volume
+            )
+            if (sc > 0) dg to sc else null
+        }.sortedByDescending { it.second }.map { it.first }
     }
 
     if (viewingDiagram != null) {
@@ -592,13 +612,26 @@ fun FullBookEncyclopediaPage(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(shape = RoundedCornerShape(4.dp), color = JadeBg) {
-                                        Text(
-                                            text = "${hit.chapter.volume} · p.${hit.chapter.page}",
-                                            fontSize = 10.sp,
-                                            color = JadeGood,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (hit.chapter.pageAssets.isNotEmpty()) {
+                                            Surface(shape = RoundedCornerShape(4.dp), color = GoldBg) {
+                                                Text(
+                                                    text = "含${hit.chapter.pageAssets.size}图",
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = GoldAccent,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(shape = RoundedCornerShape(4.dp), color = JadeBg) {
+                                            Text(
+                                                text = "${hit.chapter.volume} · p.${hit.chapter.page}",
+                                                fontSize = 10.sp,
+                                                color = JadeGood,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -616,46 +649,102 @@ fun FullBookEncyclopediaPage(
                 }
             }
         } else {
-            // Classic original scanned book diagrams
+            // Classic original scanned book diagrams (53 authentic woodblock pages with search & volume filter!)
+            OutlinedTextField(
+                value = diagramQuery,
+                onValueChange = { diagramQuery = it },
+                placeholder = { Text("搜原书古图（如：五行相生、八卦、洛书、节气、周堂、十干、六壬）", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+                trailingIcon = {
+                    if (diagramQuery.isNotEmpty()) {
+                        IconButton(onClick = { diagramQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(22.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = VermilionPrimary,
+                    unfocusedBorderColor = SubtleBorder,
+                    focusedContainerColor = IvorySurface,
+                    unfocusedContainerColor = IvorySurface
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("全部", "卷三", "卷一", "卷二", "卷四").forEach { v ->
+                    val cnt = if (v == "全部") YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.size
+                    else YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.count { it.volume == v }
+                    FilterChip(
+                        selected = selectedDiagramVolume == v,
+                        onClick = { selectedDiagramVolume = v },
+                        label = { Text("$v($cnt)", fontSize = 11.5.sp) }
+                    )
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(YuXiaJiAssetRepository.CLASSIC_DIAGRAMS, key = { it.id }) { dg ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewingDiagram = dg },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = IvorySurface),
-                        border = BorderStroke(1.dp, SubtleBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(74.dp)
-                                    .height(104.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ArtPaperBg)
-                            ) {
-                                AssetBitmapImage(
-                                    assetPath = dg.pageAsset,
-                                    contentDescription = dg.title,
-                                    contentScale = ContentScale.Crop,
-                                    sampleSize = 4,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                if (filteredDiagrams.isEmpty()) {
+                    item {
+                        EmptySearchState(
+                            query = diagramQuery,
+                            hint = "可搜「五行」「相生」「八卦」「洛书」「节气」「十干」「十二支」「周堂」「符」。",
+                            onClear = {
+                                diagramQuery = ""
+                                selectedDiagramVolume = "全部"
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(dg.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                                Text(dg.source, fontSize = 11.sp, color = JadeGood, fontWeight = FontWeight.Medium)
-                                Text(dg.plainNote, fontSize = 11.5.sp, lineHeight = 16.sp, color = MutedInk)
-                                Text("点击双指高清放大查阅原页 ›", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = VermilionPrimary)
+                        )
+                    }
+                } else {
+                    items(filteredDiagrams, key = { it.id }) { dg ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewingDiagram = dg },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = IvorySurface),
+                            border = BorderStroke(1.dp, SubtleBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(74.dp)
+                                        .height(104.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ArtPaperBg)
+                                ) {
+                                    AssetBitmapImage(
+                                        assetPath = dg.pageAsset,
+                                        contentDescription = dg.title,
+                                        contentScale = ContentScale.Crop,
+                                        sampleSize = 4,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(dg.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                                    Text(dg.source, fontSize = 11.sp, color = JadeGood, fontWeight = FontWeight.Medium)
+                                    Text(dg.plainNote, fontSize = 11.5.sp, lineHeight = 16.sp, color = MutedInk)
+                                    Text("点击双指高清放大查阅原页 ›", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = VermilionPrimary)
+                                }
                             }
                         }
                     }
@@ -681,12 +770,23 @@ private fun FullScreenChapterReaderDialog(
 ) {
     val highlightBg = GoldAccent.copy(alpha = 0.28f)
     val highlightFg = VermilionPrimary
-    val annotatedBody = remember(chapter.id, highlightQuery, highlightFg, highlightBg) {
-        buildHighlightedChapterText(chapter.content, highlightQuery, highlightFg, highlightBg)
+    val paragraphs = remember(chapter.id, chapter.content) {
+        chapter.content.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
     }
+    var zoomPageAsset by remember(chapter.id) { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
     LaunchedEffect(chapter.id) {
         scrollState.scrollTo(0)
+    }
+
+    if (zoomPageAsset != null) {
+        val pNum = zoomPageAsset!!.substringAfter("page_").substringBefore(".webp").toIntOrNull() ?: chapter.page
+        ZoomableAssetViewerDialog(
+            title = "${chapter.title} · 原书第 $pNum 页",
+            primaryAsset = zoomPageAsset!!,
+            caption = "${chapter.volume} · 故宫本校勘本高清书影（双指捏合缩放）",
+            onDismiss = { zoomPageAsset = null }
+        )
     }
 
     Dialog(
@@ -738,20 +838,80 @@ private fun FullScreenChapterReaderDialog(
                 }
                 HorizontalDivider(color = SubtleBorder)
 
-                // Immersive selectable body
-                SelectionContainer(
+                // Immersive selectable body with inline authentic woodblock thumbnails & clean paragraph spacing!
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = annotatedBody,
-                        fontSize = fontSizeSp.sp,
-                        lineHeight = (fontSizeSp * 1.62f).sp,
-                        color = InkText
-                    )
+                    if (chapter.pageAssets.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = GoldBg,
+                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "🖼️ 本章原书古图 / 书影（共 ${chapter.pageAssets.size} 页 · 点击高清放大）",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VermilionPrimary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    chapter.pageAssets.forEach { asset ->
+                                        val pNum = asset.substringAfter("page_").substringBefore(".webp").toIntOrNull() ?: chapter.page
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.clickable { zoomPageAsset = asset }
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(88.dp)
+                                                    .height(122.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(ArtPaperBg)
+                                            ) {
+                                                AssetBitmapImage(
+                                                    assetPath = asset,
+                                                    contentDescription = "第${pNum}页原图",
+                                                    contentScale = ContentScale.Crop,
+                                                    sampleSize = 4,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text("第${pNum}页 ›", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = VermilionPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            paragraphs.forEach { para ->
+                                val annotated = remember(para, highlightQuery, highlightFg, highlightBg) {
+                                    buildHighlightedChapterText(para, highlightQuery, highlightFg, highlightBg)
+                                }
+                                Text(
+                                    text = annotated,
+                                    fontSize = fontSizeSp.sp,
+                                    lineHeight = (fontSizeSp * 1.68f).sp,
+                                    color = InkText
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Bottom navigation bar

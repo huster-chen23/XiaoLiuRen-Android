@@ -11,7 +11,8 @@ data class BookChapter(
     val volume: String,
     val title: String,
     val page: Int,
-    val content: String
+    val content: String,
+    val pageAssets: List<String> = emptyList()
 )
 
 data class BookSearchHit(
@@ -76,6 +77,7 @@ data class AncientDreamStory(
 
 data class ClassicBookDiagram(
     val id: String,
+    val volume: String,
     val title: String,
     val source: String,
     val pageAsset: String,
@@ -166,19 +168,85 @@ object YuXiaJiAssetRepository {
 
     fun allMansionNamesInBookOrder(): List<String> = MANSION_BOOK_ORDER
 
+    private val SOLAR_TERM_PAGE_MAP = mapOf(
+        "立春" to "yuxiaji_pages/page_185.webp", "雨水" to "yuxiaji_pages/page_185.webp",
+        "惊蛰" to "yuxiaji_pages/page_186.webp", "春分" to "yuxiaji_pages/page_186.webp",
+        "清明" to "yuxiaji_pages/page_187.webp", "谷雨" to "yuxiaji_pages/page_187.webp",
+        "立夏" to "yuxiaji_pages/page_188.webp", "小满" to "yuxiaji_pages/page_188.webp",
+        "芒种" to "yuxiaji_pages/page_189.webp", "夏至" to "yuxiaji_pages/page_189.webp",
+        "小暑" to "yuxiaji_pages/page_190.webp", "大暑" to "yuxiaji_pages/page_190.webp",
+        "立秋" to "yuxiaji_pages/page_191.webp", "处暑" to "yuxiaji_pages/page_191.webp",
+        "白露" to "yuxiaji_pages/page_192.webp", "秋分" to "yuxiaji_pages/page_192.webp",
+        "寒露" to "yuxiaji_pages/page_193.webp", "霜降" to "yuxiaji_pages/page_193.webp",
+        "立冬" to "yuxiaji_pages/page_194.webp", "小雪" to "yuxiaji_pages/page_194.webp",
+        "大雪" to "yuxiaji_pages/page_195.webp", "冬至" to "yuxiaji_pages/page_195.webp",
+        "小寒" to "yuxiaji_pages/page_196.webp", "大寒" to "yuxiaji_pages/page_196.webp"
+    )
+
+    fun solarTermPageAsset(termName: String): String =
+        SOLAR_TERM_PAGE_MAP[termName] ?: "yuxiaji_pages/page_185.webp"
+
     val CLASSIC_DIAGRAMS: List<ClassicBookDiagram> = listOf(
-        ClassicBookDiagram("p220", "《李淳风六壬时课》原书正页", "卷四 · 第220页", "yuxiaji_pages/page_220.webp", "小六壬大安至空亡六宫起例与八句断诀原典书影。"),
-        ClassicBookDiagram("p107", "喜神方位与鹤神方位之图", "卷二 · 第107页", "yuxiaji_pages/page_107.webp", "传统每日喜神、鹤神所居八方图示。"),
-        ClassicBookDiagram("p115", "诸葛武侯选择逐年出行图", "卷二 · 第115页", "yuxiaji_pages/page_115.webp", "古本流传的诸葛武侯逐月出行吉凶方位总图。"),
-        ClassicBookDiagram("p153", "十二属相掌诀与月建图", "卷三 · 第153页", "yuxiaji_pages/page_153.webp", "手掌十二地支定位与生肖相冲起例图。"),
-        ClassicBookDiagram("p160", "嫁娶不将图原书图示", "卷三 · 第160页", "yuxiaji_pages/page_160.webp", "传统婚嫁择日《不将图》干支避忌对照原页。"),
-        ClassicBookDiagram("p163", "嫁娶周堂与纳婿周堂图", "卷三 · 第163页", "yuxiaji_pages/page_163.webp", "传统婚嫁堂屋吉凶方位周堂原图。"),
-        ClassicBookDiagram("p169", "七星临八卦阳宅图", "卷三 · 第169页", "yuxiaji_pages/page_169.webp", "《大游年歌》八宅八卦游年吉凶配图。"),
-        ClassicBookDiagram("p172", "《洛书》九宫顺行图", "卷三 · 第172页", "yuxiaji_pages/page_172.webp", "紫白九星九宫顺飞排盘原图。"),
-        ClassicBookDiagram("p179", "飞宫掌诀图", "卷三 · 第179页", "yuxiaji_pages/page_179.webp", "左手九宫飞星排布掌诀原图。"),
-        ClassicBookDiagram("p213", "张天师圣像与祛病总符原页", "卷四 · 第213页", "yuxiaji_pages/page_213.webp", "故宫本校勘本张天师像与祛病符咒开篇。"),
-        ClassicBookDiagram("p219", "镇诸怪符法全11道原页", "卷四 · 第219页", "yuxiaji_pages/page_219.webp", "一页尽览居家出行十一道镇诸怪传统符图。"),
-        ClassicBookDiagram("p231", "十二地支日镇恶梦符原页", "卷四 · 第231页", "yuxiaji_pages/page_231.webp", "子日至亥日十二道镇恶梦安神符全图。")
+        // ==================== 卷三 · 五行、干支与风水核心古图（最常用置前） ====================
+        ClassicBookDiagram("p141", "卷三", "《五行相生图》与《五行相克图》", "卷三 · 第141页", "yuxiaji_pages/page_141.webp", "原书经典圆环《五行相生图》（金生水→水生木→木生火→火生土→土生金）与五角星《五行相克图》双全图。"),
+        ClassicBookDiagram("p140", "卷三", "《天干五行图》与《地支五行图》", "卷三 · 第140页", "yuxiaji_pages/page_140.webp", "十天干东西南北中五方配图与十二地支四方四季五行圆盘原图。"),
+        ClassicBookDiagram("p154", "卷三", "《地支相穿(六害)图》与《地支三合图》", "卷三 · 第154页", "yuxiaji_pages/page_154.webp", "古本十二地支相穿六害连线图与申子辰/寅午戌/巳酉丑/亥卯未三合局古图。"),
+        ClassicBookDiagram("p155", "卷三", "《地支六合图》与五虎遁/五鼠遁", "卷三 · 第155页", "yuxiaji_pages/page_155.webp", "子丑/寅亥/卯戌/辰酉/巳申/午未六合连线图与年上起月、日上起时口诀原页。"),
+        ClassicBookDiagram("p153", "卷三", "《十二属相掌诀图》与地支相冲", "卷三 · 第153页", "yuxiaji_pages/page_153.webp", "手掌十二地支定位与生肖六冲起例原图。"),
+        ClassicBookDiagram("p169", "卷三", "《七星临八卦》阳宅八宅图", "卷三 · 第169页", "yuxiaji_pages/page_169.webp", "《大游年歌》八宅八卦游年四吉四凶配图原页。"),
+        ClassicBookDiagram("p171", "卷三", "《年神方位图》全图", "卷三 · 第171页", "yuxiaji_pages/page_171.webp", "太岁、岁破、三煞、力士、蚕室等年家诸神九宫方位总图。"),
+        ClassicBookDiagram("p172", "卷三", "《洛书》九宫顺行图", "卷三 · 第172页", "yuxiaji_pages/page_172.webp", "紫白九星入中宫九宫顺飞排盘原图。"),
+        ClassicBookDiagram("p179", "卷三", "《飞宫掌诀图》", "卷三 · 第179页", "yuxiaji_pages/page_179.webp", "左手九宫飞星排布掌诀原图。"),
+        ClassicBookDiagram("p180", "卷三", "《飞宫祖〈洛书〉图》与六德详解", "卷三 · 第180页", "yuxiaji_pages/page_180.webp", "洛书戴九履一、左三右七数阵八卦原图。"),
+        ClassicBookDiagram("p160", "卷三", "《嫁娶不将图》原书图示", "卷三 · 第160页", "yuxiaji_pages/page_160.webp", "传统婚嫁择日男女合婚与《不将图》干支避忌对照原页。"),
+        ClassicBookDiagram("p161", "卷三", "《月厌与嫁娶不将月表》", "卷三 · 第161页", "yuxiaji_pages/page_161.webp", "十二个月月厌厌对与嫁娶不将干支明细总表原页。"),
+        ClassicBookDiagram("p163", "卷三", "《嫁娶周堂图》与《纳婿周堂图》", "卷三 · 第163页", "yuxiaji_pages/page_163.webp", "传统婚嫁大月顺数、小月逆数八位周堂吉凶原图。"),
+        ClassicBookDiagram("p142", "卷三", "《十干论》木刻插图 · 甲木/乙木", "卷三 · 第142页", "yuxiaji_pages/page_142.webp", "明清古本《十干论》甲阳木栋梁、乙阴木花草木刻插画原页。"),
+        ClassicBookDiagram("p143", "卷三", "《十干论》木刻插图 · 丙火/丁火", "卷三 · 第143页", "yuxiaji_pages/page_143.webp", "原书丙阳火太阳、丁阴火灯烛木刻插画原页。"),
+        ClassicBookDiagram("p144", "卷三", "《十干论》木刻插图 · 戊土/己土", "卷三 · 第144页", "yuxiaji_pages/page_144.webp", "原书戊阳土冈陵、己阴土田园木刻插画原页。"),
+        ClassicBookDiagram("p145", "卷三", "《十干论》木刻插图 · 庚金/辛金", "卷三 · 第145页", "yuxiaji_pages/page_145.webp", "原书庚阳金斧钺、辛阴金珠玉木刻插画原页。"),
+        ClassicBookDiagram("p146", "卷三", "《十干论》木刻插图 · 壬水/癸水", "卷三 · 第146页", "yuxiaji_pages/page_146.webp", "原书壬阳水江海、癸阴水雨露木刻插画原页。"),
+        ClassicBookDiagram("p147", "卷三", "《十二支论》木刻插图 · 子水/丑土", "卷三 · 第147页", "yuxiaji_pages/page_147.webp", "原书子阳水、丑阴土古典木刻人物神兽插画原页。"),
+        ClassicBookDiagram("p148", "卷三", "《十二支论》木刻插图 · 寅木/卯木", "卷三 · 第148页", "yuxiaji_pages/page_148.webp", "原书寅阳木、卯阴木古典木刻插画原页。"),
+        ClassicBookDiagram("p149", "卷三", "《十二支论》木刻插图 · 辰土/巳火", "卷三 · 第149页", "yuxiaji_pages/page_149.webp", "原书辰阳土、巳阴火古典木刻插画原页。"),
+        ClassicBookDiagram("p150", "卷三", "《十二支论》木刻插图 · 午火/未土", "卷三 · 第150页", "yuxiaji_pages/page_150.webp", "原书午阳火、未阴土古典木刻插画原页。"),
+        ClassicBookDiagram("p151", "卷三", "《十二支论》木刻插图 · 申金/酉金", "卷三 · 第151页", "yuxiaji_pages/page_151.webp", "原书申阳金、酉阴金古典木刻插画原页。"),
+        ClassicBookDiagram("p152", "卷三", "《十二支论》木刻插图 · 戌土/亥水", "卷三 · 第152页", "yuxiaji_pages/page_152.webp", "原书戌阳土、亥阴水古典木刻插画原页。"),
+        ClassicBookDiagram("p185", "卷三", "《二十四节气》木刻画 · 立春/雨水", "卷三 · 第185页", "yuxiaji_pages/page_185.webp", "原书立春与雨水节气古风木刻插画及七十二候集解。"),
+        ClassicBookDiagram("p186", "卷三", "《二十四节气》木刻画 · 惊蛰/春分", "卷三 · 第186页", "yuxiaji_pages/page_186.webp", "原书惊蛰与春分节气古风木刻插画。"),
+        ClassicBookDiagram("p187", "卷三", "《二十四节气》木刻画 · 清明/谷雨", "卷三 · 第187页", "yuxiaji_pages/page_187.webp", "原书清明与谷雨节气古风木刻插画。"),
+        ClassicBookDiagram("p188", "卷三", "《二十四节气》木刻画 · 立夏/小满", "卷三 · 第188页", "yuxiaji_pages/page_188.webp", "原书立夏与小满节气古风木刻插画。"),
+        ClassicBookDiagram("p189", "卷三", "《二十四节气》木刻画 · 芒种/夏至", "卷三 · 第189页", "yuxiaji_pages/page_189.webp", "原书芒种与夏至节气古风木刻插画。"),
+        ClassicBookDiagram("p190", "卷三", "《二十四节气》木刻画 · 小暑/大暑", "卷三 · 第190页", "yuxiaji_pages/page_190.webp", "原书小暑与大暑节气古风木刻插画。"),
+        ClassicBookDiagram("p191", "卷三", "《二十四节气》木刻画 · 立秋/处暑", "卷三 · 第191页", "yuxiaji_pages/page_191.webp", "原书立秋与处暑节气古风木刻插画。"),
+        ClassicBookDiagram("p192", "卷三", "《二十四节气》木刻画 · 白露/秋分", "卷三 · 第192页", "yuxiaji_pages/page_192.webp", "原书白露与秋分节气古风木刻插画。"),
+        ClassicBookDiagram("p193", "卷三", "《二十四节气》木刻画 · 寒露/霜降", "卷三 · 第193页", "yuxiaji_pages/page_193.webp", "原书寒露与霜降节气古风木刻插画。"),
+        ClassicBookDiagram("p194", "卷三", "《二十四节气》木刻画 · 立冬/小雪", "卷三 · 第194页", "yuxiaji_pages/page_194.webp", "原书立冬与小雪节气古风木刻插画。"),
+        ClassicBookDiagram("p195", "卷三", "《二十四节气》木刻画 · 大雪/冬至", "卷三 · 第195页", "yuxiaji_pages/page_195.webp", "原书大雪与冬至节气古风木刻插画。"),
+        ClassicBookDiagram("p196", "卷三", "《二十四节气》木刻画 · 小寒/大寒", "卷三 · 第196页", "yuxiaji_pages/page_196.webp", "原书小寒与大寒节气古风木刻插画。"),
+
+        // ==================== 卷一 · 圣像、九曜、天文与月星古图 ====================
+        ClassicBookDiagram("p018", "卷一", "《许真君圣像》与卷一开篇", "卷一 · 第18页", "yuxiaji_pages/page_018.webp", "东晋许逊真君高清木刻圣像与《玉匣记》开卷总序。"),
+        ClassicBookDiagram("p051", "卷一", "《看男女值年星辰属命之图》", "卷一 · 第51页", "yuxiaji_pages/page_051.webp", "男女虚岁九曜行年值星全表原书书影。"),
+        ClassicBookDiagram("p075", "卷一", "《定太阳出没图》与定寅时歌", "卷一 · 第75页", "yuxiaji_pages/page_075.webp", "古本十二月昼夜日影出没圆盘天文古图。"),
+        ClassicBookDiagram("p079", "卷一", "《逐月吉星总图》", "卷一 · 第79页", "yuxiaji_pages/page_079.webp", "十二个月天德、月德、天喜、天富、天医、天马、地财吉星总表。"),
+        ClassicBookDiagram("p082", "卷一", "《逐月凶星总图》", "卷一 · 第82页", "yuxiaji_pages/page_082.webp", "十二个月天罡、天狱、月建转杀、天火、地火、月厌凶星总表。"),
+
+        // ==================== 卷二 · 出行、鹤神与神煞古图 ====================
+        ClassicBookDiagram("p093", "卷二", "《赤口日·大小空亡日总表》", "卷二 · 第93页", "yuxiaji_pages/page_093.webp", "逐月赤口日、大小空亡日、四不祥、天贼日古本速查总表。"),
+        ClassicBookDiagram("p107", "卷二", "《喜神方位之图》与《鹤神方位之图》", "卷二 · 第107页", "yuxiaji_pages/page_107.webp", "传统每日喜神、鹤神所居八方图示。"),
+        ClassicBookDiagram("p109", "卷二", "《鹤神日月出游方向图》", "卷二 · 第109页", "yuxiaji_pages/page_109.webp", "鹤神日游方与月游方八方星宿对照原图。"),
+        ClassicBookDiagram("p111", "卷二", "《上官赴任天迁图》", "卷二 · 第111页", "yuxiaji_pages/page_111.webp", "古代赴任履新、职场晋升择日环形十二宫天迁古图。"),
+        ClassicBookDiagram("p115", "卷二", "《诸葛武侯选择逐年出行图》", "卷二 · 第115页", "yuxiaji_pages/page_115.webp", "古本流传的诸葛武侯三元将军逐月出行吉凶方位总图。"),
+        ClassicBookDiagram("p118", "卷二", "《出行四纵五横护行法》原页", "卷二 · 第118页", "yuxiaji_pages/page_118.webp", "紧急出行不及择日时的传统四纵五横护行法图示与口诀。"),
+        ClassicBookDiagram("p134", "卷二", "《除灵周堂图》", "卷二 · 第134页", "yuxiaji_pages/page_134.webp", "卷二传统礼俗除灵周堂方位原图。"),
+
+        // ==================== 卷四 · 六壬、杂占与道家符箓原页 ====================
+        ClassicBookDiagram("p220", "卷四", "《李淳风六壬时课》原书正页", "卷四 · 第220页", "yuxiaji_pages/page_220.webp", "小六壬大安至空亡六宫起例与八句断诀原典书影。"),
+        ClassicBookDiagram("p212", "卷四", "《占鸦鸣鹊噪八方表》与《占灯花法》", "卷四 · 第212页", "yuxiaji_pages/page_212.webp", "卷四乌鸦喜鹊八方五时吉凶原书矩阵表与占灯花法原页。"),
+        ClassicBookDiagram("p213", "卷四", "《张天师圣像与祛病总符》原页", "卷四 · 第213页", "yuxiaji_pages/page_213.webp", "故宫本校勘本张天师像与祛病符咒开篇。"),
+        ClassicBookDiagram("p219", "卷四", "《镇诸怪符法》全11道原页", "卷四 · 第219页", "yuxiaji_pages/page_219.webp", "一页尽览居家出行十一道镇诸怪传统符图。"),
+        ClassicBookDiagram("p231", "卷四", "《十二地支日镇恶梦符》原页", "卷四 · 第231页", "yuxiaji_pages/page_231.webp", "子日至亥日十二道镇恶梦安神符全图。")
     )
 
     fun init(context: Context) {

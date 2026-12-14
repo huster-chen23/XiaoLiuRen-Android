@@ -7,12 +7,14 @@ import com.xiaoliuren.app.core.DeepSpiritsAuditEngine
 import com.xiaoliuren.app.core.DimuJingCatalog
 import com.xiaoliuren.app.core.FengShuiEngine
 import com.xiaoliuren.app.core.LateZiRule
+import com.xiaoliuren.app.core.LifePalaceMode
 import com.xiaoliuren.app.core.LunarCalendar
 import com.xiaoliuren.app.core.NineStarsFateEngine
 import com.xiaoliuren.app.core.OmenCategory
 import com.xiaoliuren.app.core.Palace
 import com.xiaoliuren.app.core.SolarTermEngine
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
+import com.xiaoliuren.app.core.XiaoLiuRenLiunianEngine
 import com.xiaoliuren.app.core.XiaoLiuRenResult
 import com.xiaoliuren.app.core.YuXiaJiAssetRepository
 import com.xiaoliuren.app.core.YuXiaJiEngine
@@ -207,14 +209,14 @@ object ToolRegistry {
                     put("name", TOOL_QUERY_YUXIAJI)
                     put(
                         "description",
-                        "《玉匣记》全书知识与计算引擎。支持 topic：dream(周公解梦)、nine_stars(九曜星君流年)、zodiac_match(属相配婚/禁婚年/不将吉日/周堂)、feng_shui(八宅游年与紫白九星)、solar_term(二十四节气七十二候)、talisman(卷四道家符箓图鉴)、dimu_jing(六十年地母经岁运)、zhuge_travel(诸葛武侯出行图自动查表)、deep_spirits(卷二11项冷门深煞全神煞体检)。"
+                        "《玉匣记》全书知识与计算引擎。支持 topic：dream(周公解梦)、liunian(小六壬出生月宫/三宫定命宫排流年与12流月+九曜双轨+卷三东四西四命宫)、nine_stars(九曜星君流年)、zodiac_match(属相配婚/禁婚年/不将吉日/周堂)、feng_shui(八宅游年与紫白九星)、solar_term(二十四节气七十二候)、talisman(卷四道家符箓图鉴)、dimu_jing(六十年地母经岁运)、zhuge_travel(诸葛武侯出行图自动查表)、deep_spirits(卷二11项冷门深煞全神煞体检)。"
                     )
                     putJsonObject("parameters") {
                         put("type", "object")
                         putJsonObject("properties") {
                             putJsonObject("topic") {
                                 put("type", "string")
-                                put("description", "查询主题：dream / nine_stars / zodiac_match / feng_shui / solar_term / talisman / dimu_jing / zhuge_travel / deep_spirits")
+                                put("description", "查询主题：dream / liunian / nine_stars / zodiac_match / feng_shui / solar_term / talisman / dimu_jing / zhuge_travel / deep_spirits")
                             }
                             putJsonObject("date") {
                                 put("type", "string")
@@ -226,7 +228,23 @@ object ToolRegistry {
                             }
                             putJsonObject("birth_year") {
                                 put("type", "integer")
-                                put("description", "可选，nine_stars 用：出生公历年份，如 1998")
+                                put("description", "可选，liunian / nine_stars 用：出生农历或公历年份，如 1998")
+                            }
+                            putJsonObject("birth_month") {
+                                put("type", "integer")
+                                put("description", "可选，liunian 用：出生农历月份 1~12，默认 1")
+                            }
+                            putJsonObject("birth_day") {
+                                put("type", "integer")
+                                put("description", "可选，liunian 完整三宫用：出生农历日期 1~30，默认 1")
+                            }
+                            putJsonObject("birth_shichen") {
+                                put("type", "integer")
+                                put("description", "可选，liunian 完整三宫用：出生时辰序号 1(子)~12(亥)，默认 7(午)")
+                            }
+                            putJsonObject("mode") {
+                                put("type", "string")
+                                put("description", "可选，liunian 用：month_only(默认·出生月宫定命宫) 或 full_three(月→日→时完整三宫)")
                             }
                             putJsonObject("gender") {
                                 put("type", "string")
@@ -649,6 +667,66 @@ object ToolRegistry {
                 ToolExecutionOutput(
                     toolName = TOOL_QUERY_YUXIAJI,
                     summary = "查《玉匣记·周公解梦全书》「$keyword」：命中 ${curated.size} 条精讲 + ${fullBookHits.size} 条全本原典",
+                    jsonResult = obj.toString()
+                )
+            }
+            topic.contains("liunian") || topic.contains("命宫") || topic.contains("流月") -> {
+                val birthYear = args["birth_year"]?.jsonPrimitive?.intOrNull ?: 1998
+                val birthMonth = (args["birth_month"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 12)
+                val birthDay = (args["birth_day"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 30)
+                val birthSc = (args["birth_shichen"]?.jsonPrimitive?.intOrNull ?: 7).coerceIn(1, 12)
+                val gender = args["gender"]?.jsonPrimitive?.content.orEmpty()
+                val isMale = !gender.contains("女")
+                val modeStr = args["mode"]?.jsonPrimitive?.content.orEmpty().lowercase()
+                val lifeMode = if (modeStr.contains("full") || modeStr.contains("三宫")) {
+                    LifePalaceMode.FULL_THREE_PALACE
+                } else {
+                    LifePalaceMode.MONTH_ONLY
+                }
+                val targetYear = args["year"]?.jsonPrimitive?.intOrNull ?: targetLunar.year
+                val rep = XiaoLiuRenLiunianEngine.calculate(
+                    birthLunarYear = birthYear,
+                    birthLunarMonth = birthMonth,
+                    birthLunarDay = birthDay,
+                    birthShichen = birthSc,
+                    isMale = isMale,
+                    mode = lifeMode,
+                    targetLunarYear = targetYear,
+                    currentLunarYear = targetLunar.year,
+                    currentLunarMonth = targetLunar.month
+                )
+                val ay = rep.activeYear
+                val obj = buildJsonObject {
+                    put("source", "小六壬命宫流年法（月宫法延伸） × 《玉匣记》九曜星君 & 卷三p.159生年命宫")
+                    put("mode", rep.mode.title)
+                    put("birth_lunar", "${rep.birthLunarYear}年农历${rep.birthLunarMonth}月${LunarCalendar.formatLunarDay(rep.birthLunarDay)}")
+                    put("life_palace", "${rep.lifePalace.displayName}(${rep.lifePalace.sixGod}/${rep.lifePalace.fiveElement})")
+                    put("life_palace_trait", rep.lifePalaceTrait)
+                    put("vol3_east_west_gua", "${rep.eastWestGua.groupName} · ${rep.eastWestGua.trigram}(${rep.eastWestGua.starName})")
+                    put("best_directions", rep.eastWestGua.bestDirections)
+                    put("target_year", ay.targetLunarYear)
+                    put("target_year_ganzhi", ay.yearGanZhi)
+                    put("virtual_age", ay.virtualAge)
+                    put("liunian_palace", "${ay.palace.displayName}(${ay.palace.sixGod}/${ay.palace.fiveElement})")
+                    put("nine_star", "${ay.nineStar.name}(${ay.nineStar.level})")
+                    put("double_track_synergy", ay.synergyTag)
+                    put("element_relation", ay.elementRelation)
+                    put("combo_verdict", ay.comboVerdict)
+                    put("focus_advice", ay.focusAdvice)
+                    putJsonArray("twelve_lunar_months") {
+                        rep.monthlyCurve.forEach { m ->
+                            add(JsonPrimitive("${m.monthName}：${m.palace.displayName}(${m.moodTag})"))
+                        }
+                    }
+                    putJsonArray("next_6_years") {
+                        rep.twelveYearTimeline.take(6).forEach { t ->
+                            add(JsonPrimitive("${t.targetLunarYear}${t.yearGanZhi}年(${t.virtualAge}岁)：${t.palace.displayName} × ${t.nineStar.name} [${t.synergyTag}]"))
+                        }
+                    }
+                }
+                ToolExecutionOutput(
+                    toolName = TOOL_QUERY_YUXIAJI,
+                    summary = "排小六壬流年(${rep.lifePalace.displayName}命宫 → ${ay.targetLunarYear}年「${ay.palace.displayName}」× ${ay.nineStar.name})",
                     jsonResult = obj.toString()
                 )
             }

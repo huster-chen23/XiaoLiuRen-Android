@@ -19,6 +19,9 @@ enum class ThemeMode(val code: String, val label: String) {
 data class UserProfile(
     val enabled: Boolean = false,
     val birthYear: Int = 1998,
+    val birthLunarMonth: Int = 1,
+    val birthLunarDay: Int = 1,
+    val birthShichen: Int = 7, // 默认午时
     val isMale: Boolean = true,
     val houseIndex: Int = 1 // 默认坎宅(坐北朝南)
 ) {
@@ -71,6 +74,9 @@ class SettingsRepository(context: Context) {
         userProfile = UserProfile(
             enabled = prefs.getBoolean(KEY_PROFILE_ENABLED, false),
             birthYear = prefs.getInt(KEY_PROFILE_BIRTH_YEAR, 1998).coerceIn(1920, 2030),
+            birthLunarMonth = prefs.getInt(KEY_PROFILE_BIRTH_MONTH, 1).coerceIn(1, 12),
+            birthLunarDay = prefs.getInt(KEY_PROFILE_BIRTH_DAY, 1).coerceIn(1, 30),
+            birthShichen = prefs.getInt(KEY_PROFILE_BIRTH_SHICHEN, 7).coerceIn(1, 12),
             isMale = prefs.getBoolean(KEY_PROFILE_IS_MALE, true),
             houseIndex = prefs.getInt(KEY_PROFILE_HOUSE_IDX, 1).coerceIn(0, 7)
         )
@@ -85,6 +91,9 @@ class SettingsRepository(context: Context) {
             .putString(KEY_THEME_MODE, settings.themeMode.code)
             .putBoolean(KEY_PROFILE_ENABLED, settings.userProfile.enabled)
             .putInt(KEY_PROFILE_BIRTH_YEAR, settings.userProfile.birthYear)
+            .putInt(KEY_PROFILE_BIRTH_MONTH, settings.userProfile.birthLunarMonth)
+            .putInt(KEY_PROFILE_BIRTH_DAY, settings.userProfile.birthLunarDay)
+            .putInt(KEY_PROFILE_BIRTH_SHICHEN, settings.userProfile.birthShichen)
             .putBoolean(KEY_PROFILE_IS_MALE, settings.userProfile.isMale)
             .putInt(KEY_PROFILE_HOUSE_IDX, settings.userProfile.houseIndex)
             .apply()
@@ -117,6 +126,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_PROFILE_ENABLED = "user_profile_enabled"
         private const val KEY_PROFILE_BIRTH_YEAR = "user_profile_birth_year"
+        private const val KEY_PROFILE_BIRTH_MONTH = "user_profile_birth_month"
+        private const val KEY_PROFILE_BIRTH_DAY = "user_profile_birth_day"
+        private const val KEY_PROFILE_BIRTH_SHICHEN = "user_profile_birth_shichen"
         private const val KEY_PROFILE_IS_MALE = "user_profile_is_male"
         private const val KEY_PROFILE_HOUSE_IDX = "user_profile_house_idx"
         private const val KEY_RECENT_MODULES = "recent_toolbox_modules"

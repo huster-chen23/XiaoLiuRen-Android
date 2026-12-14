@@ -213,13 +213,25 @@ class XiaoLiuRenCalculatorTest {
         val assetsRoot = java.io.File("C:\\Users\\z50012790\\Desktop\\小生\\XiaoLiuRenApp\\app\\src\\main\\assets")
         YuXiaJiAssetRepository.initFromDirectory(java.io.File(assetsRoot, "data"))
 
-        // Verify full 4-volume book corpus
-        assertTrue(YuXiaJiAssetRepository.allChapters().size >= 100)
+        // Verify full 4-volume book corpus (168 clean chapters, real PDF page numbers, zero ads/OCR garbage!)
+        val chapters = YuXiaJiAssetRepository.allChapters()
+        assertTrue(chapters.size >= 150)
+        assertTrue("Every chapter must have real page >= 18", chapters.all { it.page >= 18 })
+        assertTrue("Zero publisher ads allowed in corpus", chapters.none { it.content.contains("郑同点校") || it.content.contains("周易书斋") })
+        assertTrue("Zero 0/@ OCR footnote artifacts", chapters.none { Regex("[\\u4e00-\\u9fff][0@]").containsMatchIn(it.content) })
+        val wxSheng = chapters.firstOrNull { it.title == "五行相生" }
+        assertTrue("五行相生 must link page_141.webp", wxSheng != null && wxSheng.pageAssets.contains("yuxiaji_pages/page_141.webp"))
+        chapters.forEach { ch ->
+            ch.pageAssets.forEach { asset ->
+                assertTrue("Missing chapter linked diagram: $asset", java.io.File(assetsRoot, asset).exists())
+            }
+        }
         // Verify full 27-section ZhouGong dream catalog
         assertTrue(YuXiaJiAssetRepository.allFullDreams().size >= 900)
         assertEquals(28, YuXiaJiAssetRepository.fullDreamSections().size) // 全部 + 27 sections
-        // Verify full 60-year Dimu Jing
+        // Verify full 60-year Dimu Jing (cleaned zero 0/@ noise!)
         assertEquals(60, YuXiaJiAssetRepository.allDimu60().size)
+        assertTrue("DimuJing must have zero 0/@ noise", YuXiaJiAssetRepository.allDimu60().none { Regex("[\\u4e00-\\u9fff][0@]").containsMatchIn(it.verse) })
         assertEquals("丙午年", YuXiaJiAssetRepository.dimuForSolarYear(2026)?.ganZhi)
         // Verify all 55 authentic talismans & every linked image file actually exists
         val talis = YuXiaJiAssetRepository.allTalismans()
@@ -228,10 +240,14 @@ class XiaoLiuRenCalculatorTest {
             assertTrue("Missing talisman image: ${t.imageAsset}", java.io.File(assetsRoot, t.imageAsset).exists())
             assertTrue("Missing original page: ${t.pageAsset}", java.io.File(assetsRoot, t.pageAsset).exists())
         }
-        // Verify all 12 classic diagrams exist
-        assertEquals(12, YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.size)
+        // Verify all 53 classic woodblock diagrams + all 24 Solar Term artwork pages exist on disk!
+        assertTrue("Should bundle >= 50 classic woodblock diagrams", YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.size >= 50)
         YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.forEach { dg ->
             assertTrue("Missing diagram: ${dg.pageAsset}", java.io.File(assetsRoot, dg.pageAsset).exists())
+        }
+        SolarTermEngine.ALL_TERMS.forEach { st ->
+            val p = YuXiaJiAssetRepository.solarTermPageAsset(st.name)
+            assertTrue("Missing solar term woodblock art for ${st.name}: $p", java.io.File(assetsRoot, p).exists())
         }
 
         // Verify all 9 Nine-Star portraits & all 28 Mansion portraits exist on disk
@@ -485,5 +501,93 @@ class XiaoLiuRenCalculatorTest {
         val distinctNotes = all60.map { DimuJingCatalog.buildPlainNoteFromVerse(it.ganZhi, it.verse) }
         assertTrue(distinctNotes.all { it.isNotBlank() && it.length >= 20 })
         assertEquals("Every single one of the 60 Jiazi years should have a unique plain note", 60, distinctNotes.toSet().size)
+
+        // 6. v4.5.0: SolarTerm countdown, AuspiciousDayFinder sortByDate & distinct goals, monthly star explanations
+        val (nextTerm, daysLeft) = SolarTermEngine.nextTermCountdown(LocalDate.of(2026, 12, 14))
+        assertEquals("冬至", nextTerm.name)
+        assertEquals(7, daysLeft)
+
+        val byDate = AuspiciousDayFinder.findBestDays(AuspiciousGoal.OPEN_BUSINESS, LocalDate.of(2026, 12, 14), 45, 10, sortByDate = true)
+        assertTrue(byDate.size >= 2)
+        assertTrue("sortByDate must be ascending", byDate.zipWithNext().all { (a, b) -> !a.solarDate.isAfter(b.solarDate) })
+        val medDays = AuspiciousDayFinder.findBestDays(AuspiciousGoal.MEDICAL, LocalDate.of(2026, 12, 14), 45, 10)
+        assertTrue(medDays.isNotEmpty())
+        assertTrue("MEDICAL must exclude 满日 and 未日 penalty", medDays.none { it.jianChuName == "满" })
+
+        assertEquals(8, GanZhiAndMonthlySpiritsCatalog.MONTHLY_STAR_EXPLANATIONS.size)
+        assertEquals(9, GanZhiAndMonthlySpiritsCatalog.JINFU_ALL_NINE_STARS.size)
+    }
+
+    @Test
+    fun xiaoLiuRenLiunianAndVol3EastWestLifeGuaWork() {
+        // 1. Month-Palace Life Mode (出生农历三月 -> 速喜; 虚岁1岁=速喜, 2岁=赤口, 7岁=速喜 6年一轮)
+        val rAge1 = XiaoLiuRenLiunianEngine.calculate(
+            birthLunarYear = 1998, birthLunarMonth = 3, isMale = true,
+            mode = LifePalaceMode.MONTH_ONLY, targetLunarYear = 1998, currentLunarYear = 2026, currentLunarMonth = 11
+        )
+        assertEquals(Palace.SU_XI, rAge1.lifePalace)
+        assertEquals(1, rAge1.activeYear.virtualAge)
+        assertEquals(Palace.SU_XI, rAge1.activeYear.palace)
+
+        val rAge7 = XiaoLiuRenLiunianEngine.calculate(
+            birthLunarYear = 1998, birthLunarMonth = 3, isMale = true,
+            mode = LifePalaceMode.MONTH_ONLY, targetLunarYear = 2004, currentLunarYear = 2026, currentLunarMonth = 11
+        )
+        assertEquals(7, rAge7.activeYear.virtualAge)
+        assertEquals(Palace.SU_XI, rAge7.activeYear.palace)
+
+        // 2. Full 3-Palace Life Mode matches classic XiaoLiuRen (农历三月初五辰时 -> 月速喜->日大安->时小吉)
+        val rFull = XiaoLiuRenLiunianEngine.calculate(
+            birthLunarYear = 1998, birthLunarMonth = 3, birthLunarDay = 5, birthShichen = 5, isMale = true,
+            mode = LifePalaceMode.FULL_THREE_PALACE, targetLunarYear = 2026, currentLunarYear = 2026, currentLunarMonth = 11
+        )
+        assertEquals(Palace.SU_XI, rFull.birthMonthPalace)
+        assertEquals(Palace.DA_AN, rFull.birthDayPalace)
+        assertEquals(Palace.XIAO_JI, rFull.lifePalace)
+        assertEquals(12, rFull.twelveYearTimeline.size)
+        assertEquals(12, rFull.monthlyCurve.size)
+        // Month 1 of monthly curve MUST start on the activeYear's palace
+        assertEquals(rFull.activeYear.palace, rFull.monthlyCurve[0].palace)
+        assertEquals(1, rFull.monthlyCurve.count { it.isCurrentMonth })
+
+        // 3. Authentic 《玉匣记·卷三 p.159》 East-Four / West-Four Birth Life Gua verified against classical anchors!
+        val g1984M = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(1984, true)
+        assertEquals(7, g1984M.effectiveNumber)
+        assertEquals("西四命", g1984M.groupName)
+        val g1984F = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(1984, false)
+        assertEquals(8, g1984F.effectiveNumber)
+        assertEquals("西四命", g1984F.groupName)
+
+        // 男五寄坤二 (1986 丙寅男 -> raw 5 -> eff 2 坤) & 女五寄艮八 (1990 庚午女 -> raw 5 -> eff 8 艮)
+        val g1986M = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(1986, true)
+        assertEquals(5, g1986M.rawNumber)
+        assertEquals(2, g1986M.effectiveNumber)
+        assertEquals("坤二宫", g1986M.trigram)
+        val g1990F = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(1990, false)
+        assertEquals(5, g1990F.rawNumber)
+        assertEquals(8, g1990F.effectiveNumber)
+        assertEquals("艮八宫", g1990F.trigram)
+
+        val g1998M = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(1998, true)
+        assertEquals(2, g1998M.effectiveNumber)
+        val g2000M = XiaoLiuRenLiunianEngine.calculateEastWestLifeGua(2000, true)
+        assertEquals(9, g2000M.effectiveNumber)
+        assertEquals("东四命", g2000M.groupName)
+
+        // 3B. TaiYang NineStar gender distinction (2005-05-24 female in 2020: 大安 + 太阳星女平稳 -> synergyStars = 1, NOT 2!)
+        val f2020 = XiaoLiuRenLiunianEngine.calculate(2005, 4, 17, 2, false, LifePalaceMode.MONTH_ONLY, 2020, 2026, 11)
+        assertEquals("太阳星", f2020.activeYear.nineStar.name)
+        assertEquals(1, f2020.activeYear.synergyStars)
+
+        // 4. AI ToolRegistry integration for topic = "liunian"
+        val fixedNow = LocalDateTime.of(2026, 12, 14, 13, 0)
+        val tLiunian = ToolRegistry.execute(
+            ToolRegistry.TOOL_QUERY_YUXIAJI,
+            """{"topic":"liunian","birth_year":1998,"birth_month":3,"gender":"男"}"""
+        ) { fixedNow }
+        assertTrue(tLiunian.jsonResult.contains("life_palace"))
+        assertTrue(tLiunian.jsonResult.contains("liunian_palace"))
+        assertTrue(tLiunian.jsonResult.contains("twelve_lunar_months"))
+        assertTrue(tLiunian.jsonResult.contains("vol3_east_west_gua"))
     }
 }

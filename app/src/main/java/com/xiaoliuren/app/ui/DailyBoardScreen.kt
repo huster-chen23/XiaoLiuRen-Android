@@ -48,7 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xiaoliuren.app.ai.UserProfile
-import com.xiaoliuren.app.core.NineStarsFateEngine
+import com.xiaoliuren.app.core.XiaoLiuRenLiunianEngine
 import com.xiaoliuren.app.core.XiaoLiuRenResult
 import com.xiaoliuren.app.ui.theme.CrimsonBad
 import com.xiaoliuren.app.ui.theme.CrimsonBg
@@ -191,13 +191,26 @@ fun DailyBoardScreen(
         if (userProfile.enabled) {
             item {
                 val clashesMe = ((result.snapshot.dayGanZhi.branchIndex + 6) % 12) == userProfile.zodiacIndex
-                val myStar = remember(userProfile.birthYear, userProfile.isMale, result.snapshot.lunarDate.year) {
-                    NineStarsFateEngine.calculate(userProfile.birthYear, userProfile.isMale, result.snapshot.lunarDate.year)
+                val myLiunian = remember(
+                    userProfile.birthYear, userProfile.birthLunarMonth, userProfile.isMale,
+                    result.snapshot.lunarDate.year, result.snapshot.lunarDate.month
+                ) {
+                    XiaoLiuRenLiunianEngine.calculate(
+                        birthLunarYear = userProfile.birthYear,
+                        birthLunarMonth = userProfile.birthLunarMonth,
+                        birthLunarDay = userProfile.birthLunarDay,
+                        birthShichen = userProfile.birthShichen,
+                        isMale = userProfile.isMale,
+                        targetLunarYear = result.snapshot.lunarDate.year,
+                        currentLunarYear = result.snapshot.lunarDate.year,
+                        currentLunarMonth = result.snapshot.lunarDate.month
+                    )
                 }
+                val ay = myLiunian.activeYear
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenProfileSettings() },
+                        .clickable { onOpenToolboxModule(ToolboxModule.XIAOLIUREN_LIUNIAN) },
                     shape = RoundedCornerShape(12.dp),
                     color = if (clashesMe) CrimsonBg else JadeBg,
                     border = BorderStroke(1.dp, if (clashesMe) CrimsonBad.copy(alpha = 0.4f) else JadeGood.copy(alpha = 0.3f))
@@ -219,11 +232,7 @@ fun DailyBoardScreen(
                                 color = if (clashesMe) CrimsonBad else JadeGood
                             )
                             Text(
-                                text = if (clashesMe) {
-                                    "大事宜缓、稳守节奏，减少情绪硬碰硬；${result.snapshot.lunarDate.ganZhiYear}年值年：${myStar.star.name}（${myStar.star.level}）。"
-                                } else {
-                                    "${result.snapshot.lunarDate.ganZhiYear}年虚岁${myStar.virtualAge}岁值年：${myStar.star.name}（${myStar.star.level}）· ${myStar.star.alias}"
-                                },
+                                text = "${result.snapshot.lunarDate.ganZhiYear}年流年：小六壬「${ay.palace.displayName}」× 九曜「${ay.nineStar.name}」（${ay.synergyTag} · 点看流年 ›）",
                                 fontSize = 10.5.sp,
                                 color = MutedInk
                             )
@@ -262,55 +271,79 @@ fun DailyBoardScreen(
             }
         }
 
-        // Quick Action Strip: Copy / Share / Save to Divination Notebook
+        // Quick Action Strip: Copy / Share / Save (compact Surfaces so they never wrap on narrow 360dp screens)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("今日小六壬宜忌卡", result.toFormattedCardText()))
-                        Toast.makeText(context, "已复制今日小六壬宜忌卡到剪贴板", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f),
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("今日小六壬宜忌卡", result.toFormattedCardText()))
+                            Toast.makeText(context, "已复制今日小六壬宜忌卡到剪贴板", Toast.LENGTH_SHORT).show()
+                        },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    color = IvorySurface,
+                    border = BorderStroke(1.dp, SubtleBorder)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("复制宜忌", fontSize = 11.5.sp, maxLines = 1)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = VermilionPrimary, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("复制宜忌", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = InkText, maxLines = 1, softWrap = false)
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "小六壬 · 今日宜忌卡")
-                            putExtra(Intent.EXTRA_TEXT, result.toFormattedCardText())
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "分享今日小六壬宜忌卡"))
-                    },
-                    modifier = Modifier.weight(1f),
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "小六壬 · 今日宜忌卡")
+                                putExtra(Intent.EXTRA_TEXT, result.toFormattedCardText())
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "分享今日小六壬宜忌卡"))
+                        },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    color = IvorySurface,
+                    border = BorderStroke(1.dp, SubtleBorder)
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("分享卡片", fontSize = 11.5.sp, maxLines = 1)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = VermilionPrimary, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("分享卡片", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = InkText, maxLines = 1, softWrap = false)
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        onSaveToNotebook()
-                        Toast.makeText(context, "已保存到「卦例复盘本」", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f),
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            onSaveToNotebook()
+                            Toast.makeText(context, "已保存到「卦例复盘本」", Toast.LENGTH_SHORT).show()
+                        },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    color = IvorySurface,
+                    border = BorderStroke(1.dp, SubtleBorder)
                 ) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("存复盘本", fontSize = 11.5.sp, maxLines = 1)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = VermilionPrimary, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("存复盘本", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = InkText, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

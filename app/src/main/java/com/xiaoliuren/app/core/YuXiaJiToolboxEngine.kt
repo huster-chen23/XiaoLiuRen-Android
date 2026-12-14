@@ -160,7 +160,8 @@ object AuspiciousDayFinder {
         startDate: LocalDate = LocalDate.now(),
         scanDays: Int = 30,
         limit: Int = 10,
-        avoidZodiacIndex: Int? = null
+        avoidZodiacIndex: Int? = null,
+        sortByDate: Boolean = false
     ): List<AuspiciousDayCandidate> {
         val candidates = mutableListOf<AuspiciousDayCandidate>()
         for (offset in 0 until scanDays) {
@@ -173,7 +174,7 @@ object AuspiciousDayFinder {
             val yxj = YuXiaJiEngine.evaluate(snap)
             val xlr = XiaoLiuRenCalculator.calculate(d.atTime(12, 0), LateZiRule.MODERN_00, false)
 
-            var score = 50
+            var score = 48
             val reasons = mutableListOf<String>()
 
             if (snap.dayGanZhi.text in goal.preferredGanZhi) {
@@ -185,28 +186,78 @@ object AuspiciousDayFinder {
                 reasons.add("建除「${yxj.jianChu.name}日」相宜")
             }
             if (yxj.jianChu.isHuangDao) {
-                score += 8
+                score += 7
                 reasons.add("黄道吉日")
             }
             if (yxj.auspiciousTags.isNotEmpty()) {
-                score += 10
+                score += 9
                 reasons.add("吉神：${yxj.auspiciousTags.take(2).joinToString("·") { it.substringBefore("（") }}")
             }
             if (xlr.dayPalace.isAuspicious) {
-                score += 8
+                score += 7
                 reasons.add("小六壬日宫「${xlr.dayPalace.displayName}」")
             }
             if (yxj.mansion.isAuspicious) {
-                score += 5
+                score += 4
             }
-            if (goal == AuspiciousGoal.TRAVEL) {
-                val zhuge = ZhugeTravelEngine.lookup(snap.lunarDate.month, snap.lunarDate.day)
-                if (zhuge.isAuspicious) {
-                    score += 10
-                    reasons.add("《诸葛武侯出行图》${zhuge.dayTitle}(${zhuge.levelTag})")
-                } else {
-                    score -= 14
+
+            // Goal-specific classical bonuses & taboos so each of the 18 goals produces distinct, accurate picks
+            when (goal) {
+                AuspiciousGoal.TRAVEL -> {
+                    val zhuge = ZhugeTravelEngine.lookup(snap.lunarDate.month, snap.lunarDate.day)
+                    if (zhuge.isAuspicious) {
+                        score += 12
+                        reasons.add("《诸葛武侯出行图》${zhuge.dayTitle}(${zhuge.levelTag})")
+                    } else {
+                        score -= 16
+                    }
+                    if (snap.dayGanZhi.branch == "巳") score -= 18
+                    if (yxj.tabooWarnings.any { it.contains("往亡") }) score -= 22
                 }
+                AuspiciousGoal.MARRIAGE -> {
+                    if (yxj.auspiciousTags.any { it.contains("天喜") }) {
+                        score += 12
+                        reasons.add("逢「天喜」极利喜庆姻缘")
+                    }
+                    if (snap.dayGanZhi.branch == "亥") score -= 24
+                    if (yxj.tabooWarnings.any { it.contains("大红砂") || it.contains("四正废") }) score -= 26
+                }
+                AuspiciousGoal.COLLECT_WEALTH, AuspiciousGoal.OPEN_BUSINESS, AuspiciousGoal.COMMERCE_TRADE -> {
+                    if (yxj.auspiciousTags.any { it.contains("月财") || it.contains("天富") || it.contains("地财") }) {
+                        score += 12
+                        reasons.add("叠财星照临利进财开市")
+                    }
+                    if (yxj.tabooWarnings.any { it.contains("天贼") }) score -= 18
+                }
+                AuspiciousGoal.SIGN_CONTRACT, AuspiciousGoal.LEND_INVEST -> {
+                    if (snap.dayGanZhi.stem == "己") score -= 16 // 己不破券
+                    if (yxj.tabooWarnings.any { it.contains("天贼") || it.contains("大空亡") }) score -= 20
+                }
+                AuspiciousGoal.MEDICAL -> {
+                    if (yxj.jianChu.name == "除") {
+                        score += 12
+                        reasons.add("「除日」原典首推疗病体检")
+                    }
+                    if (yxj.jianChu.name == "满" || snap.dayGanZhi.branch == "未") score -= 20
+                }
+                AuspiciousGoal.GROUND_BEAM, AuspiciousGoal.RENOVATE_BED -> {
+                    if (goal == AuspiciousGoal.RENOVATE_BED && snap.dayGanZhi.branch == "申") score -= 22
+                    if (yxj.tabooWarnings.any { it.contains("大红砂") }) score -= 25
+                }
+                AuspiciousGoal.KITCHEN_STOVE -> {
+                    if (snap.dayGanZhi.stem == "丙") score -= 22
+                }
+                AuspiciousGoal.HAIRCUT_GROOM -> {
+                    if (snap.dayGanZhi.stem == "丁") score -= 22
+                }
+                AuspiciousGoal.PRAY_BLESSING -> {
+                    val xu = YuXiaJiAssetRepository.xuZhenjunForGanZhi(snap.dayGanZhi.text)
+                    if (xu?.tag?.contains("大吉") == true) {
+                        score += 12
+                        reasons.add("《许真君作福》${xu.tag}")
+                    }
+                }
+                else -> Unit
             }
 
             if (yxj.tabooWarnings.any { it.contains("杨公忌") }) score -= 45
@@ -214,15 +265,10 @@ object AuspiciousDayFinder {
             if (yxj.tabooWarnings.any { it.contains("月忌日") }) score -= 18
             if (yxj.tabooWarnings.any { it.contains("赤口日") }) score -= 15
             if (yxj.tabooWarnings.any { it.contains("大空亡") }) score -= 16
-            if (yxj.tabooWarnings.any { it.contains("大红砂") } && goal in setOf(AuspiciousGoal.GROUND_BEAM, AuspiciousGoal.MARRIAGE)) score -= 25
             if (yxj.jianChu.name == "破" && goal != AuspiciousGoal.MEDICAL) score -= 25
             if (yxj.jianChu.name == "闭") score -= 20
-            if (goal == AuspiciousGoal.MARRIAGE && snap.dayGanZhi.branch == "亥") score -= 20
-            if (goal == AuspiciousGoal.RENOVATE_BED && snap.dayGanZhi.branch == "申") score -= 20
-            if (goal == AuspiciousGoal.KITCHEN_STOVE && snap.dayGanZhi.stem == "丙") score -= 20
-            if (goal == AuspiciousGoal.HAIRCUT_GROOM && snap.dayGanZhi.stem == "丁") score -= 20
 
-            if (score >= 70) {
+            if (score >= 68) {
                 candidates.add(
                     AuspiciousDayCandidate(
                         solarDate = d,
@@ -239,7 +285,12 @@ object AuspiciousDayFinder {
                 )
             }
         }
-        return candidates.sortedWith(compareByDescending<AuspiciousDayCandidate> { it.score }.thenBy { it.solarDate }).take(limit)
+        val sorted = if (sortByDate) {
+            candidates.sortedWith(compareBy<AuspiciousDayCandidate> { it.solarDate }.thenByDescending { it.score })
+        } else {
+            candidates.sortedWith(compareByDescending<AuspiciousDayCandidate> { it.score }.thenBy { it.solarDate })
+        }
+        return sorted.take(limit)
     }
 }
 
@@ -803,6 +854,22 @@ object SolarTermEngine {
         }
         return matched
     }
+
+    /** Returns the upcoming Solar Term and approximate days remaining from `date`. */
+    fun nextTermCountdown(date: LocalDate = LocalDate.now()): Pair<SolarTermInfo, Int> {
+        val sorted = ALL_TERMS.sortedBy { MonthDay.of(it.approxMonth, it.approxDay) }
+        for (term in sorted) {
+            val candidate = LocalDate.of(date.year, term.approxMonth, term.approxDay)
+            if (candidate.isAfter(date)) {
+                val days = java.time.temporal.ChronoUnit.DAYS.between(date, candidate).toInt()
+                return term to days
+            }
+        }
+        val firstNextYear = sorted.first()
+        val nextDate = LocalDate.of(date.year + 1, firstNextYear.approxMonth, firstNextYear.approxDay)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(date, nextDate).toInt()
+        return firstNextYear to days
+    }
 }
 
 // ==================== 6. 扩展杂占：占灯花 / 响卜 / 相猫 / 相宅要诀（卷四 & 卷三） ====================
@@ -1184,9 +1251,32 @@ object GanZhiAndMonthlySpiritsCatalog {
         )
     }
 
+    val MONTHLY_STAR_EXPLANATIONS: List<Triple<String, Boolean, String>> = listOf(
+        Triple("天德吉日", true, "头号化煞大吉星！逢天德日办正事、签约、搬家、就医皆可逢凶化吉，能压制多数小凶煞。"),
+        Triple("月德吉日", true, "当月福德贵人星，主温和顺遂、贵人相助，极利洽谈合作、入职与家宅安顿。"),
+        Triple("天喜吉日", true, "喜庆和合吉星，主开心顺意，最利婚嫁定亲、约会表白、开业庆典与拓展人脉。"),
+        Triple("月财吉日", true, "当月财气最旺之日，利商务开市、财务结算、收账催款与开启新收入渠道。"),
+        Triple("小红砂日", false, "卷二常规小忌日，原书提示出行、嫁娶与重要启动宜避开或搭配强吉星化解。"),
+        Triple("天贼日", false, "防疏漏失财之煞，提醒管好随身财物、核对合同金额，大额投资与远行宜慎。"),
+        Triple("往亡忌日", false, "古籍出行与赴任忌日，主「去而难成」，远行出差、上官入职与新开工尽量错开。"),
+        Triple("天翻地覆时", false, "当月出行最忌的两个时辰，临时赶路尽量避开这两个时段，留足交通安全提前量。")
+    )
+
+    val JINFU_ALL_NINE_STARS: List<Triple<String, Boolean, String>> = listOf(
+        Triple("煞贡", true, "第一大吉星：百事大吉、诸事顺遂，极利签约、立项、出行与见贵人。"),
+        Triple("直星", true, "中上吉星：直星行事可人心，利沟通推进、述职汇报与落实计划。"),
+        Triple("人专", true, "温和吉星：人专诸事并清宁，利居家安顿、学习进修与感情和合。"),
+        Triple("妖星", false, "偏凶星：忌贸然开工或草率决定，守静稳妥、少走捷径。"),
+        Triple("惑星", false, "暗滞星：主犹豫拖延，重要决策多核实信息、别轻信口头承诺。"),
+        Triple("禾刀", false, "防损星：防急躁摩擦与冲动消费，稳守预算与情绪。"),
+        Triple("卜木", false, "凶星：原书注忌大兴动土与激进变动，宜常规守成。"),
+        Triple("角己", false, "凶星：低调行事、远离是非口舌与高风险博弈。"),
+        Triple("立早", false, "偏慎星：容易遇临时小变数，凡事提前做预案即可平稳化解。")
+    )
+
     val CLASSIC_MINI_GUIDES: List<Pair<String, String>> = listOf(
         "《猫眼定时辰歌》（卷一 p.74）" to "子午卯酉一条线（瞳孔细如线），寅申巳亥圆如镜（瞳孔正圆），辰戌丑未枣核形（瞳孔椭圆如枣核）。古人看猫瞳随光线缩放辨别大致时辰！",
-        "《五行相生相克》（卷三 p.141）" to "相生：木生火 → 火生土 → 土生金 → 金生水 → 水生木；\n相克：木克土 → 土克水 → 水克火 → 火克金 → 金克木。",
-        "《金符经·起九星歌诀》（卷一 p.76）" to "四孟(正/四/七/十)甲子起妖星，四仲(二/五/八/十一)甲子起惑星，四季(三/六/九/十二)甲子起禾刀；其中「煞贡」「直星」「人专」三星大吉，余星宜慎。"
+        "《五行相生相克》（卷三 p.141）" to "相生（彼此助益）：木生火 → 火生土 → 土生金 → 金生水 → 水生木；\n相克（互相制约）：木克土 → 土克水 → 水克火 → 火克金 → 金克木。\n💡 用法：小六壬里日宫生时宫主顺畅得助，时宫克日宫则提醒遇阻宜稳。",
+        "《五虎遁 & 五鼠遁四柱起例》（卷三 p.155）" to "年上起月（五虎遁）：甲己之年丙作首，乙庚之岁戊为头，丙辛必定寻庚起，丁壬壬位顺行流，戊癸甲寅好追求。\n日上起时（五鼠遁）：甲己还加甲，乙庚丙作初，丙辛从戊起，丁壬庚子居，戊癸何方发，壬子是真途。"
     )
 }

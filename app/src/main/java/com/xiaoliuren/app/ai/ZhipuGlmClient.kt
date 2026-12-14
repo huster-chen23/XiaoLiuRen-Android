@@ -2,7 +2,7 @@ package com.xiaoliuren.app.ai
 
 import com.xiaoliuren.app.core.FengShuiEngine
 import com.xiaoliuren.app.core.LunarCalendar
-import com.xiaoliuren.app.core.NineStarsFateEngine
+import com.xiaoliuren.app.core.XiaoLiuRenLiunianEngine
 import com.xiaoliuren.app.core.XiaoLiuRenResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,12 +62,22 @@ class ZhipuGlmClient {
 
         val profileSection = if (settings.userProfile.enabled) {
             val p = settings.userProfile
-            val lunarYear = LunarCalendar.toLunar(LocalDate.now()).year
-            val ns = NineStarsFateEngine.calculate(p.birthYear, p.isMale, lunarYear)
+            val nowLunar = LunarCalendar.toLunar(LocalDate.now())
+            val liunian = XiaoLiuRenLiunianEngine.calculate(
+                birthLunarYear = p.birthYear,
+                birthLunarMonth = p.birthLunarMonth,
+                birthLunarDay = p.birthLunarDay,
+                birthShichen = p.birthShichen,
+                isMale = p.isMale,
+                targetLunarYear = nowLunar.year,
+                currentLunarYear = nowLunar.year,
+                currentLunarMonth = nowLunar.month
+            )
             val house = FengShuiEngine.HOUSE_TYPES[p.houseIndex.coerceIn(0, 7)]
             "\n\n【用户已启用的本命档案（可自然结合回答）】\n" +
-                "- 出生年份：${p.birthYear}年（${if (p.isMale) "男" else "女"} · 属${p.zodiacName} · 当前岁次虚岁${ns.virtualAge}岁 · 值年${ns.star.name}）\n" +
-                "- 居住房屋坐向：$house"
+                "- 出生：${p.birthYear}年农历${p.birthLunarMonth}月${LunarCalendar.formatLunarDay(p.birthLunarDay)}（${if (p.isMale) "男" else "女"} · 属${p.zodiacName} · 虚岁${liunian.activeYear.virtualAge}岁）\n" +
+                "- 命宫与今年双轨流年：小六壬月宫本命「${liunian.lifePalace.displayName}」 → 今年流年「${liunian.activeYear.palace.displayName}」 × 九曜「${liunian.activeYear.nineStar.name}」（${liunian.activeYear.synergyTag}）\n" +
+                "- 卷三生年命卦：${liunian.eastWestGua.groupName}（${liunian.eastWestGua.trigram}） · 现居房屋坐向：$house"
         } else {
             ""
         }
@@ -357,7 +367,7 @@ class ZhipuGlmClient {
 2. 用户随口报三个数字起卦问事 → 调用 `divinate_by_numbers`。
 3. 挑好日子（18类大事 + 可按用户生肖避冲煞） → 调用 `find_auspicious_days`。
 4. 眼跳/耳热/耳鸣/嚏喷/心惊/鹊噪/面热/肉颤/衣留/犬嚎/釜鸣/火逸 → 调用 `lookup_yuxiaji_omen`。
-5. 解梦（957条全本）、九曜星君流年、属相配婚与不将吉日/禁婚年/周堂图、八宅游年与洛书紫白九星、二十四节气七十二候、55道道家符箓文献、全60甲子《地母经》、诸葛武侯出行图（`zhuge_travel`）、卷二11项冷门深煞体检（`deep_spirits`，均支持传 `date` 查任意日期） → 调用 `query_yuxiaji_knowledge`。
+5. 解梦（957条全本）、小六壬命宫流年与12流月+东四西四命宫（`liunian`）、九曜星君流年、属相配婚与不将吉日/禁婚年/周堂图、八宅游年与洛书紫白九星、二十四节气七十二候、55道道家符箓文献、全60甲子《地母经》、诸葛武侯出行图（`zhuge_travel`）、卷二11项冷门深煞体检（`deep_spirits`，均支持传 `date` 查任意日期） → 调用 `query_yuxiaji_knowledge`。
 6. 凡涉及书内其他任何典籍条文（如155条诸佛神圣圣诞、准提十斋日、金符经、二十八宿占风雨、造作魇昧、行船龙神会日等） → 必须调用 `search_yuxiaji_fulltext` 检索全书，必要时再调用 `read_yuxiaji_chapter` 精读原文！
 7. 严禁自行编造原典条文或心算农历/吉日！涉及疾病或健康问题时，务必提醒用户科学就医。
 
