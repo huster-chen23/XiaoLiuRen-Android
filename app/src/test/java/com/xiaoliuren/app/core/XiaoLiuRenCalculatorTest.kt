@@ -188,9 +188,9 @@ class XiaoLiuRenCalculatorTest {
         // 6. Solar Term (2026-12-14 -> 大雪)
         assertEquals("大雪", SolarTermEngine.currentTerm(fixedNow.toLocalDate()).name)
 
-        // 7. Talismans & Dimu Jing
-        assertTrue(TalismanCatalog.ITEMS.size >= 8)
+        // 7. Dimu Jing & Special Omens
         assertEquals("丙午年", DimuJingCatalog.forYear(2026).ganZhi)
+        assertTrue(SpecialOmenCatalog.GUIDES.none { it.title.contains("鸦鸣") })
 
         // 8. AI ToolRegistry integration
         val t1 = ToolRegistry.execute(ToolRegistry.TOOL_FIND_AUSPICIOUS_DAYS, """{"goal":"搬家","avoid_zodiac":"龙"}""") { fixedNow }
@@ -228,10 +228,45 @@ class XiaoLiuRenCalculatorTest {
             assertTrue("Missing talisman image: ${t.imageAsset}", java.io.File(assetsRoot, t.imageAsset).exists())
             assertTrue("Missing original page: ${t.pageAsset}", java.io.File(assetsRoot, t.pageAsset).exists())
         }
-        // Verify all 10 classic diagrams exist
+        // Verify all 12 classic diagrams exist
+        assertEquals(12, YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.size)
         YuXiaJiAssetRepository.CLASSIC_DIAGRAMS.forEach { dg ->
             assertTrue("Missing diagram: ${dg.pageAsset}", java.io.File(assetsRoot, dg.pageAsset).exists())
         }
+
+        // Verify all 9 Nine-Star portraits & all 28 Mansion portraits exist on disk
+        listOf("太阳星", "太阴星", "木星", "火星", "土星", "金星", "水星", "罗睺星", "计都星").forEach { star ->
+            val p = YuXiaJiAssetRepository.starPortraitAsset(star)
+            assertTrue("Missing star portrait: $p", java.io.File(assetsRoot, p).exists())
+        }
+        val allMansions = YuXiaJiEngine.allMansionsInBookOrder()
+        assertEquals(28, allMansions.size)
+        allMansions.forEach { m ->
+            val p = YuXiaJiAssetRepository.mansionPortraitAsset(m.name)
+            assertTrue("Missing mansion portrait: $p", java.io.File(assetsRoot, p).exists())
+        }
+
+        // Verify Vol.1 deity calendar (156+), Vol.1 Xu Zhenjun 60 days, Vol.4 ancient dreams (40+)
+        assertTrue(YuXiaJiAssetRepository.allDeities().size >= 140)
+        assertEquals(60, YuXiaJiAssetRepository.allXuZhenjun60().size)
+        assertTrue(YuXiaJiAssetRepository.allAncientDreams().size >= 40)
+
+        // Verify 3-number divination, 60-Jiazi workbench, Travel Almanac
+        val numRes = XiaoLiuRenCalculator.calculateByThreeNumbers(3, 5, 7)
+        assertEquals(Palace.SU_XI, numRes.monthPalace)
+        assertEquals(Palace.DA_AN, numRes.dayPalace)
+        assertEquals(Palace.DA_AN, numRes.hourPalace)
+        val numTool = ToolRegistry.execute(ToolRegistry.TOOL_DIVINE_THREE_NUMBERS, """{"n1":3,"n2":5,"n3":7}""")
+        assertTrue(numTool.jsonResult.contains("速喜"))
+
+        val jiazi0 = SixtyJiaziLookupEngine.profile(0)
+        assertEquals("甲子", jiazi0.ganZhi.text)
+        assertEquals("海中金", jiazi0.ganZhi.naYin)
+        assertTrue(jiazi0.xuZhenjunText.contains("诸神在地"))
+
+        val travel = TravelAlmanacEngine.forMonthAndDay(1, 1, "正月")
+        assertEquals(12, travel.shichenDirections.size)
+        assertTrue(travel.biYuJingTaboo.contains("正西"))
 
         // Verify AI full-book search & chapter read tools
         val searchOut = ToolRegistry.execute(ToolRegistry.TOOL_SEARCH_FULL_BOOK, """{"query":"观音 圣诞"}""")
@@ -239,5 +274,216 @@ class XiaoLiuRenCalculatorTest {
         val firstId = YuXiaJiAssetRepository.searchFullBook("鹤神").first().chapter.id
         val readOut = ToolRegistry.execute(ToolRegistry.TOOL_READ_CHAPTER, """{"chapter_id":"$firstId"}""")
         assertTrue(readOut.jsonResult.contains("content"))
+
+        // Verify fixed 12-month deity calendar (ALL 12 months populated + exact anchors!)
+        for (m in 1..12) {
+            assertTrue("Month $m should have deities", YuXiaJiAssetRepository.deitiesForMonth(m).isNotEmpty())
+        }
+        assertTrue(YuXiaJiAssetRepository.deitiesForLunarDate(1, 9).any { it.title.contains("玉皇") })
+        assertTrue(YuXiaJiAssetRepository.deitiesForLunarDate(2, 19).any { it.title.contains("观世音") })
+        assertTrue(YuXiaJiAssetRepository.deitiesForLunarDate(7, 15).any { it.title.contains("中元") })
+        assertTrue(YuXiaJiAssetRepository.deitiesForLunarDate(9, 9).any { it.title.contains("重阳") })
+        assertTrue(YuXiaJiAssetRepository.deitiesForLunarDate(10, 15).any { it.title.contains("下元") })
+
+        // Verify fixed ZhouGong Section 7 & ALL 957 offline plain notes non-blank!
+        val allFullDreams = YuXiaJiAssetRepository.allFullDreams()
+        val bySec = allFullDreams.groupBy { it.sec }
+        assertEquals(27, bySec.size)
+        assertTrue("Section 7 should have >= 40 entries", (bySec["宫室屋宇仓库第七"]?.size ?: 0) >= 40)
+        assertTrue("All 957 dreams must have offline plain notes", allFullDreams.all { it.plain.isNotBlank() })
+    }
+
+    @Test
+    fun zhugeTravelDeepSpiritsAndDeepMarriageEnginesWork() {
+        // 1. Zhuge Travel Chart (Vol.2 p.115-116)
+        assertEquals("顺阳日", ZhugeTravelEngine.lookup(1, 1).dayTitle)
+        assertEquals("天门日", ZhugeTravelEngine.lookup(2, 1).dayTitle)
+        assertEquals("青龙头日", ZhugeTravelEngine.lookup(3, 1).dayTitle)
+
+        // 2. Deep Spirits Audit (all 11 Vol.2 deep taboos evaluated cleanly)
+        val report = DeepSpiritsAuditEngine.audit(LocalDate.of(2026, 12, 14))
+        assertEquals(11, report.deepChecks.size)
+        assertTrue(report.overallSummary.isNotBlank())
+
+        // 3. Deep Marriage: Prohibited years (子年2020男禁蛇5女禁兔3), ZhouTang, 60-day BuJiang finder
+        val yr2020 = DeepMarriageEngine.auditProhibitedYear(2020, 5, 3)
+        assertTrue(yr2020.maleProhibited)
+        assertTrue(yr2020.femaleProhibited)
+        assertEquals("夫", DeepMarriageEngine.zhouTangForDay(1, true).palaceName)
+        assertEquals("堂", DeepMarriageEngine.zhouTangForDay(3, true).palaceName)
+        assertTrue(DeepMarriageEngine.zhouTangForDay(3, true).isAuspicious)
+        val buJiang = DeepMarriageEngine.findBuJiangDays(4, 9, LocalDate.of(2026, 12, 14), 60)
+        assertTrue(buJiang.isNotEmpty())
+
+        // 4. AI tool hooks for Zhuge Travel & Deep Spirits
+        val fixedNow = LocalDateTime.of(2026, 12, 14, 13, 0)
+        val tZhuge = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"zhuge_travel"}""") { fixedNow }
+        assertTrue(tZhuge.jsonResult.contains("day_title"))
+        val tAudit = ToolRegistry.execute(ToolRegistry.TOOL_QUERY_YUXIAJI, """{"topic":"deep_spirits"}""") { fixedNow }
+        assertTrue(tAudit.jsonResult.contains("hit_deep_taboos"))
+    }
+
+    @Test
+    fun smartChineseSearchRanksWaterAndAll8EnginesAccurately() {
+        val assetsRoot = java.io.File("C:\\Users\\z50012790\\Desktop\\小生\\XiaoLiuRenApp\\app\\src\\main\\assets")
+        YuXiaJiAssetRepository.initFromDirectory(java.io.File(assetsRoot, "data"))
+
+        // 1. Curated ZhouGong: "水" -> #1 MUST be water dream, NOT "山水草木" trees/stones!
+        val waterCurated = ZhouGongDreamCatalog.search("水")
+        assertTrue(waterCurated.isNotEmpty())
+        assertTrue("Top result should be water dream, got: ${waterCurated[0].keywords}", waterCurated[0].keywords.contains("发大水"))
+        assertTrue("Must not pollute with 山水草木 trees", waterCurated.take(5).none { it.keywords.contains("大树") || it.keywords.contains("石头") })
+
+        // 2. Full 957 ZhouGong: "水" -> Top 5 MUST ALL contain "水" in actual dream text!
+        val waterFull = YuXiaJiAssetRepository.searchFullDreams("水")
+        assertTrue(waterFull.size >= 15)
+        assertTrue("Top 5 full dreams must directly contain 水", waterFull.take(5).all { it.text.contains("水") })
+        assertTrue("Top 1 should start with 水", waterFull[0].text.startsWith("水"))
+
+        // 3. Conversational filler stripping: "昨晚梦见掉牙" -> tooth dream #1
+        val toothHits = ZhouGongDreamCatalog.search("昨晚梦见掉牙")
+        assertTrue(toothHits.isNotEmpty() && toothHits[0].keywords.contains("掉牙"))
+        val toothFull = YuXiaJiAssetRepository.searchFullDreams("昨晚梦见掉牙")
+        assertTrue(toothFull.isNotEmpty() && toothFull[0].text.contains("齿"))
+
+        // 4. Unspaced full-book search: "观音圣诞" -> hits Vol.1 deity calendar
+        val bookHits = YuXiaJiAssetRepository.searchFullBook("观音圣诞")
+        assertTrue(bookHits.isNotEmpty())
+        assertTrue(bookHits.take(3).any { it.chapter.title.contains("圣诞") })
+
+        // 5. Deity search with synonyms: "观音", "财神", "关公"
+        assertTrue(YuXiaJiAssetRepository.searchDeities("观音").any { it.title.contains("观世音") })
+        assertTrue(YuXiaJiAssetRepository.searchDeities("财神").any { it.title.contains("玄坛") })
+        assertTrue(YuXiaJiAssetRepository.searchDeities("关公").any { it.title.contains("关圣") })
+
+        // 6. Talisman search: "噩梦" -> 镇恶梦符; "6" -> 初六日祛病符 #1
+        val dreamTalis = YuXiaJiAssetRepository.searchTalismans("噩梦")
+        assertTrue(dreamTalis.isNotEmpty() && dreamTalis[0].group == "镇恶梦符")
+        val day6Talis = YuXiaJiAssetRepository.searchTalismans("6")
+        assertTrue(day6Talis.isNotEmpty() && day6Talis[0].dayNumber == 6)
+
+        // 7. Dimu60 arbitrary year search: "2032" -> 壬子年 #1
+        val dimu2032 = YuXiaJiAssetRepository.searchDimu60("2032")
+        assertTrue(dimu2032.isNotEmpty() && dimu2032[0].ganZhi == "壬子年")
+
+        // 8. 60-Jiazi NaYin search: "海中金" -> 甲子(0) & 乙丑(1)
+        val naYinHits = SixtyJiaziLookupEngine.searchIndices("海中金")
+        assertTrue(naYinHits.take(2).containsAll(listOf(0, 1)))
+    }
+
+    @Test
+    fun fourPillarsJinFuSiLiDayHourZiBaiAndHistoryPersistenceWork() {
+        // 1. WuHuDun (丙午年2026 正月 -> 庚寅) & WuShuDun (甲子日 子时 -> 甲子, 午时 -> 庚午)
+        assertEquals("庚寅", LunarCalendar.monthGanZhi(2026, 1).text)
+        assertEquals("甲子", LunarCalendar.hourGanZhi(0, 1).text)
+        assertEquals("庚午", LunarCalendar.hourGanZhi(0, 7).text)
+        val snap = LunarCalendar.snapshot(LocalDateTime.of(2026, 12, 14, 12, 0))
+        assertTrue(snap.fourPillarsText.contains("丙午年"))
+
+        // 2. Vol.1 JinFu NineStar (正月甲子=妖星, 正月丁卯=煞贡大吉)
+        assertEquals("妖星", YuXiaJiEngine.jinFuNineStar(1, 0).name)
+        assertEquals("煞贡", YuXiaJiEngine.jinFuNineStar(1, 3).name)
+        assertTrue(YuXiaJiEngine.jinFuNineStar(1, 3).isAuspicious)
+
+        // 3. Vol.2 SiLiSiJue (day before 立春 2026-02-04 -> 2026-02-03 四绝日; day before 春分 2026-03-20 -> 2026-03-19 四离日)
+        val siJueInfo = YuXiaJiEngine.evaluate(LunarCalendar.snapshot(LocalDateTime.of(2026, 2, 3, 12, 0)))
+        assertTrue(siJueInfo.tabooWarnings.any { it.contains("四绝日") })
+        val siLiInfo = YuXiaJiEngine.evaluate(LunarCalendar.snapshot(LocalDateTime.of(2026, 3, 19, 12, 0)))
+        assertTrue(siLiInfo.tabooWarnings.any { it.contains("四离日") })
+
+        // 4. Vol.3 Day & Hour ZiBai + GanZhi Quick-Ref
+        assertTrue(FengShuiEngine.dayZiBai(LocalDate.of(2026, 12, 14)).number in 1..9)
+        assertTrue(FengShuiEngine.hourZiBai(LocalDate.of(2026, 12, 14), 7).number in 1..9)
+        assertEquals(10, GanZhiAndMonthlySpiritsCatalog.TEN_STEMS.size)
+        assertEquals(12, GanZhiAndMonthlySpiritsCatalog.TWELVE_BRANCHES.size)
+        assertEquals(12, GanZhiAndMonthlySpiritsCatalog.MONTHLY_SPIRITS.size)
+
+        // 5. HistoryRepository persistence round-trip (chat + divination verification)
+        val tmpDir = java.io.File(System.getProperty("java.io.tmpdir"), "xlr_hist_test_${System.currentTimeMillis()}")
+        tmpDir.mkdirs()
+        try {
+            val repo = com.xiaoliuren.app.ai.HistoryRepository(tmpDir)
+            repo.saveChatMessages(
+                listOf(
+                    com.xiaoliuren.app.ai.PersistedChatMessage(isUser = true, text = "今天帮我算一下"),
+                    com.xiaoliuren.app.ai.PersistedChatMessage(isUser = false, text = "大安吉庆", thinkingProcess = "步骤1")
+                )
+            )
+            val loadedChat = repo.loadChatMessages()
+            assertEquals(2, loadedChat.size)
+            assertEquals("步骤1", loadedChat[1].thinkingProcess)
+
+            val savedList = repo.addDivination(
+                com.xiaoliuren.app.ai.SavedDivinationRecord(
+                    createdAtText = "2026年12月14日",
+                    methodLabel = "三数报数(3,5,7)",
+                    question = "面试顺利吗",
+                    guaLu = "速喜 → 大安 → 大安",
+                    verdict = "双安守静",
+                    directionHint = "西南",
+                    responseSummary = "+1/+5/+7天"
+                )
+            )
+            assertEquals(1, savedList.size)
+            val verified = repo.updateVerification(savedList[0].id, "已应验", "顺利拿到offer")
+            assertEquals("已应验", verified[0].verificationStatus)
+            assertEquals("顺利拿到offer", verified[0].userNote)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun v440AuditFixesLunarBoundaryDateToolsAndDimuPlainNotesWork() {
+        val assetsRoot = java.io.File("C:\\Users\\z50012790\\Desktop\\小生\\XiaoLiuRenApp\\app\\src\\main\\assets")
+        YuXiaJiAssetRepository.initFromDirectory(java.io.File(assetsRoot, "data"))
+
+        // 1. Lunar-year boundary before Spring Festival (2027-01-20 is still lunar 2026 丙午年!)
+        val preCny = LocalDate.of(2027, 1, 20)
+        val preCnyLunar = LunarCalendar.toLunar(preCny)
+        assertEquals(2026, preCnyLunar.year)
+        val tNineStarPreCny = ToolRegistry.execute(
+            ToolRegistry.TOOL_QUERY_YUXIAJI,
+            """{"topic":"nine_stars","birth_year":1998,"gender":"男","date":"2027-01-20"}"""
+        )
+        assertTrue("Pre-CNY 2027-01-20 must evaluate as lunar year 2026", tNineStarPreCny.jsonResult.contains("\"target_year\":2026"))
+
+        // 2. Arbitrary date parameter works on zhuge_travel & deep_spirits AI tools
+        val tZhugeCustom = ToolRegistry.execute(
+            ToolRegistry.TOOL_QUERY_YUXIAJI,
+            """{"topic":"zhuge_travel","date":"2026-02-17"}""" // 2026-02-17 is 丙午年正月初一 -> 顺阳日
+        )
+        assertTrue(tZhugeCustom.jsonResult.contains("2026年02月17日"))
+        assertTrue(tZhugeCustom.jsonResult.contains("顺阳日"))
+        val tAuditCustom = ToolRegistry.execute(
+            ToolRegistry.TOOL_QUERY_YUXIAJI,
+            """{"topic":"deep_spirits","date":"2026-02-17"}"""
+        )
+        assertTrue(tAuditCustom.jsonResult.contains("2026年02月17日"))
+
+        // 3. LunarCalendar public helpers: lunarMonthDays / isBigLunarMonth / formatLunarDay
+        assertTrue(LunarCalendar.lunarMonthDays(2026, 1) in 29..30)
+        assertEquals("初一", LunarCalendar.formatLunarDay(1))
+        assertEquals("初十", LunarCalendar.formatLunarDay(10))
+        assertEquals("二十", LunarCalendar.formatLunarDay(20))
+        assertEquals("廿九", LunarCalendar.formatLunarDay(29))
+        assertEquals("三十", LunarCalendar.formatLunarDay(30))
+
+        // 4. AuspiciousDayFinder TRAVEL goal incorporates Zhuge Travel Chart
+        val travelDays = AuspiciousDayFinder.findBestDays(
+            goal = AuspiciousGoal.TRAVEL,
+            startDate = LocalDate.of(2026, 12, 14),
+            scanDays = 45,
+            limit = 10
+        )
+        assertTrue(travelDays.isNotEmpty())
+        assertTrue(travelDays.any { c -> c.reasons.any { it.contains("诸葛武侯出行图") } })
+
+        // 5. All 60 DimuJing years have tailored non-blank verse-faithful plain notes
+        val all60 = YuXiaJiAssetRepository.allDimu60()
+        assertEquals(60, all60.size)
+        val distinctNotes = all60.map { DimuJingCatalog.buildPlainNoteFromVerse(it.ganZhi, it.verse) }
+        assertTrue(distinctNotes.all { it.isNotBlank() && it.length >= 20 })
+        assertEquals("Every single one of the 60 Jiazi years should have a unique plain note", 60, distinctNotes.toSet().size)
     }
 }

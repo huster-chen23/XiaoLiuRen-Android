@@ -1,5 +1,9 @@
 package com.xiaoliuren.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,12 +36,15 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,12 +58,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,16 +73,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xiaoliuren.app.ui.theme.CrimsonBad
 import com.xiaoliuren.app.ui.theme.CrimsonBg
 import com.xiaoliuren.app.ui.theme.InkText
 import com.xiaoliuren.app.ui.theme.IvorySurface
-import com.xiaoliuren.app.ui.theme.JadeBg
-import com.xiaoliuren.app.ui.theme.JadeGood
 import com.xiaoliuren.app.ui.theme.MutedInk
 import com.xiaoliuren.app.ui.theme.PaperBackground
+import com.xiaoliuren.app.ui.theme.SoftCardBg
 import com.xiaoliuren.app.ui.theme.SubtleBorder
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
 
@@ -82,11 +92,27 @@ import com.xiaoliuren.app.ui.theme.VermilionPrimary
 fun ChatScreen(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsState()
     var inputText by remember { mutableStateOf("") }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
+    // Scroll to newest message when message count or loading state changes
     LaunchedEffect(state.messages.size, state.isLoading, state.selectedTab) {
-        if (state.selectedTab == AppTab.AI_CHAT && state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.size - 1)
+        if (state.selectedTab == AppTab.AI_CHAT) {
+            val totalCount = state.messages.size + if (state.isLoading) 1 else 0
+            if (totalCount > 0) {
+                listState.animateScrollToItem(totalCount - 1)
+            }
+        }
+    }
+
+    // While tokens stream, follow bottom ONLY if user hasn't scrolled up to read earlier messages
+    LaunchedEffect(state.streamingContent.length) {
+        if (state.selectedTab == AppTab.AI_CHAT && state.isLoading && state.streamingContent.isNotEmpty()) {
+            val targetIdx = state.messages.size
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: targetIdx
+            if (lastVisible >= targetIdx - 1) {
+                listState.scrollToItem(targetIdx)
+            }
         }
     }
 
@@ -94,9 +120,28 @@ fun ChatScreen(viewModel: MainViewModel) {
         BackHandler { viewModel.closeToolboxModule() }
     }
 
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = IvorySurface,
+            title = { Text("确认清空全部对话记录？", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = CrimsonBad) },
+            text = { Text("清空后当前「AI 问事」的本地历史聊天记录将被永久删除，无法找回。", fontSize = 13.sp, color = InkText) },
+            confirmButton = {
+                Button(onClick = {
+                    showClearConfirm = false
+                    viewModel.clearChat()
+                }) { Text("确认清空") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
     if (state.showSettingsDialog) {
         SettingsDialog(
             currentSettings = state.settings,
+            initialTab = state.settingsInitialTab,
             isTesting = state.isTestingConnection,
             testStatus = state.connectionTestStatus,
             onTestConnection = viewModel::testConnection,
@@ -107,6 +152,7 @@ fun ChatScreen(viewModel: MainViewModel) {
 
     if (state.showToolboxSheet) {
         ToolboxGridSheet(
+            recentModules = state.recentToolboxModules,
             onSelectModule = viewModel::openToolboxModule,
             onDismiss = viewModel::closeToolboxSheet
         )
@@ -161,7 +207,6 @@ fun ChatScreen(viewModel: MainViewModel) {
                         }
                     },
                     actions = {
-                        // 工具箱图标（位于刷新图标左侧，点击弹出 3×3 九宫格小图标抽屉）
                         IconButton(onClick = viewModel::openToolboxSheet) {
                             Icon(
                                 imageVector = Icons.Rounded.Widgets,
@@ -177,7 +222,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                     tint = VermilionPrimary
                                 )
                             }
-                            IconButton(onClick = viewModel::clearChat) {
+                            IconButton(onClick = { showClearConfirm = true }) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "清空对话",
@@ -193,10 +238,12 @@ fun ChatScreen(viewModel: MainViewModel) {
                                 )
                             }
                         }
-                        IconButton(onClick = viewModel::openSettings) {
+                        IconButton(onClick = {
+                            viewModel.openSettings(initialTab = if (state.selectedTab == AppTab.AI_CHAT) 1 else 0)
+                        }) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "规则与接口设置",
+                                contentDescription = "本命与接口设置",
                                 tint = InkText
                             )
                         }
@@ -214,6 +261,12 @@ fun ChatScreen(viewModel: MainViewModel) {
             ) {
                 if (activeModule == null && state.selectedTab == AppTab.AI_CHAT) {
                     HorizontalDivider(color = SubtleBorder)
+                    val p = state.settings.userProfile
+                    val nineStarPrompt = if (p.enabled) {
+                        "${p.birthYear}年${if (p.isMale) "男生" else "女生"}今年九曜运势"
+                    } else {
+                        "1998年男生今年九曜运势"
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -224,9 +277,9 @@ fun ChatScreen(viewModel: MainViewModel) {
                         val quickPrompts = listOf(
                             "今天哪个时辰最适合谈事？",
                             "帮我挑未来30天搬家吉日",
-                            "昨晚梦见蛇和大水怎么解？",
-                            "1998年男生今年九曜运势",
-                            "男龙女鸡属相配婚如何？"
+                            "昨晚梦见大水怎么解？",
+                            nineStarPrompt,
+                            "帮我做一下今天的全神煞体检"
                         )
                         quickPrompts.forEach { prompt ->
                             Surface(
@@ -268,27 +321,44 @@ fun ChatScreen(viewModel: MainViewModel) {
                             )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (inputText.isNotBlank() && !state.isLoading) VermilionPrimary
-                                    else SubtleBorder
+                        if (state.isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(CrimsonBad)
+                                    .clickable { viewModel.cancelStreaming() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "停止生成",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                .clickable(enabled = inputText.isNotBlank() && !state.isLoading) {
-                                    val toSend = inputText
-                                    inputText = ""
-                                    viewModel.sendUserMessage(toSend)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "发送",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (inputText.isNotBlank()) VermilionPrimary else SubtleBorder
+                                    )
+                                    .clickable(enabled = inputText.isNotBlank()) {
+                                        val toSend = inputText
+                                        inputText = ""
+                                        viewModel.sendUserMessage(toSend)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "发送",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -336,25 +406,48 @@ fun ChatScreen(viewModel: MainViewModel) {
         }
     ) { innerPadding ->
         if (activeModule != null) {
-            ToolboxDetailScreen(
-                module = activeModule,
-                currentCalendar = state.currentCalendar,
-                onAskAi = viewModel::askAiFromToolbox,
-                modifier = Modifier.padding(innerPadding)
-            )
+            key(state.assetsReady) {
+                ToolboxDetailScreen(
+                    module = activeModule,
+                    currentCalendar = state.currentCalendar,
+                    userProfile = state.settings.userProfile,
+                    savedDivinations = state.savedDivinations,
+                    onSaveDivination = viewModel::saveDivinationRecord,
+                    onUpdateVerification = viewModel::updateDivinationVerification,
+                    onDeleteDivination = viewModel::deleteDivinationRecord,
+                    onInspectDateOnBoard = viewModel::jumpToDateAndShowBoard,
+                    onOpenModule = viewModel::openToolboxModule,
+                    onAskAi = viewModel::askAiFromToolbox,
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
         } else when (state.selectedTab) {
             AppTab.DAILY_BOARD -> DailyBoardScreen(
                 result = state.boardResult,
                 dayOffset = state.boardDayOffset,
+                userProfile = state.settings.userProfile,
+                profilePromptDismissed = state.profilePromptDismissed,
+                onDismissProfilePrompt = viewModel::dismissProfilePrompt,
                 onPrevDay = { viewModel.shiftBoardDay(-1) },
                 onNextDay = { viewModel.shiftBoardDay(1) },
                 onResetToday = viewModel::resetBoardToday,
-                onOpenSettings = viewModel::openSettings,
+                onJumpToDate = viewModel::jumpToBoardDate,
+                onSaveToNotebook = {
+                    val r = state.boardResult
+                    viewModel.saveDivinationRecord(
+                        methodLabel = "每日排盘(${r.snapshot.effectiveSolarDateText})",
+                        question = "每日整体运势与时辰宜忌",
+                        result = r
+                    )
+                },
+                onOpenProfileSettings = { viewModel.openSettings(initialTab = 0) },
+                onOpenToolboxModule = viewModel::openToolboxModule,
                 onSwitchToAiChat = { viewModel.selectTab(AppTab.AI_CHAT) },
                 modifier = Modifier.padding(innerPadding)
             )
             AppTab.OMEN_LOOKUP -> OmenLookupScreen(
                 currentShichen = state.currentCalendar.shichen,
+                onAskAi = viewModel::askAiFromToolbox,
                 modifier = Modifier.padding(innerPadding)
             )
             AppTab.AI_CHAT -> LazyColumn(
@@ -366,18 +459,47 @@ fun ChatScreen(viewModel: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(state.messages, key = { it.id }) { msg ->
+                    val retryPrompt = remember(msg.id, state.messages) {
+                        if (!msg.isError) null
+                        else {
+                            val idx = state.messages.indexOfFirst { it.id == msg.id }
+                            if (idx > 0) state.messages.subList(0, idx).lastOrNull { it.isUser }?.text else null
+                        }
+                    }
                     ChatBubbleItem(
                         message = msg,
-                        onJumpToBoard = { viewModel.selectTab(AppTab.DAILY_BOARD) }
+                        onJumpToBoard = { viewModel.selectTab(AppTab.DAILY_BOARD) },
+                        onRetry = if (!state.isLoading && !retryPrompt.isNullOrBlank()) {
+                            { viewModel.sendUserMessage(retryPrompt) }
+                        } else null
                     )
                 }
                 if (state.isLoading) {
                     item {
-                        ThinkingProcessCard(
-                            title = state.thinkingStatusText.ifBlank { "AI 正在思考并调用本地排盘工具..." },
-                            thinkingContent = "",
-                            isThinkingActive = true
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ThinkingProcessCard(
+                                title = state.thinkingStatusText.ifBlank { "AI 正在流式思考并调用本地排盘工具..." },
+                                thinkingContent = state.streamingThinking,
+                                isThinkingActive = true,
+                                initiallyExpanded = state.streamingThinking.isNotBlank()
+                            )
+                            if (state.streamingContent.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
+                                    color = IvorySurface,
+                                    border = BorderStroke(1.dp, SubtleBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    FormattedMarkdownText(
+                                        markdown = state.streamingContent + " ▍",
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -388,8 +510,10 @@ fun ChatScreen(viewModel: MainViewModel) {
 @Composable
 private fun ChatBubbleItem(
     message: ChatMessage,
-    onJumpToBoard: () -> Unit
+    onJumpToBoard: () -> Unit,
+    onRetry: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.isUser) Alignment.End else Alignment.Start
@@ -430,11 +554,16 @@ private fun ChatBubbleItem(
                 )
             }
 
-            if (message.divinationResult != null) {
-                val res = message.divinationResult
+            val refGua = message.refGuaLu.ifBlank { message.divinationResult?.guaLuText.orEmpty() }
+            val refDate = message.refDateText.ifBlank {
+                message.divinationResult?.let { r ->
+                    "${r.snapshot.effectiveSolarDateText} ${r.snapshot.lunarDate.shortText}（${r.snapshot.dayGanZhi.text}日）"
+                }.orEmpty()
+            }
+            if (refGua.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFF5EFE4),
+                    color = SoftCardBg,
                     border = BorderStroke(1.dp, SubtleBorder),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -448,16 +577,18 @@ private fun ChatBubbleItem(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "参考卦路：${res.guaLuText}",
+                                text = "参考卦路：$refGua",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkText
                             )
-                            Text(
-                                text = "${res.snapshot.effectiveSolarDateText} ${res.snapshot.lunarDate.shortText}（${res.snapshot.dayGanZhi.text}日）",
-                                fontSize = 10.5.sp,
-                                color = MutedInk
-                            )
+                            if (refDate.isNotBlank()) {
+                                Text(
+                                    text = refDate,
+                                    fontSize = 10.5.sp,
+                                    color = MutedInk
+                                )
+                            }
                         }
                         Text(
                             text = "首页看全盘 ›",
@@ -476,10 +607,55 @@ private fun ChatBubbleItem(
                     border = BorderStroke(1.dp, SubtleBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    FormattedMarkdownText(
-                        markdown = message.text,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                    )
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        FormattedMarkdownText(markdown = message.text)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onRetry != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onRetry() }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "重试",
+                                        tint = VermilionPrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("重试", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = VermilionPrimary)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("小六壬 AI 解读", message.text))
+                                        Toast.makeText(context, "已复制回答全文", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "复制",
+                                    tint = MutedInk,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("复制全文", fontSize = 11.sp, color = MutedInk)
+                            }
+                        }
+                    }
                 }
             }
         }

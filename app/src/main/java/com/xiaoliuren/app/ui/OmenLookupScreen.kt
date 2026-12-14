@@ -2,9 +2,12 @@ package com.xiaoliuren.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,16 +15,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,38 +47,83 @@ import com.xiaoliuren.app.core.ShichenInfo
 import com.xiaoliuren.app.core.YuXiaJiEngine
 import com.xiaoliuren.app.ui.theme.GoldAccent
 import com.xiaoliuren.app.ui.theme.GoldBg
+import com.xiaoliuren.app.ui.theme.HighlightRowBg
 import com.xiaoliuren.app.ui.theme.InkText
 import com.xiaoliuren.app.ui.theme.IvorySurface
 import com.xiaoliuren.app.ui.theme.MutedInk
 import com.xiaoliuren.app.ui.theme.SubtleBorder
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OmenLookupScreen(
     currentShichen: ShichenInfo,
+    onAskAi: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by remember { mutableStateOf(OmenCategory.EYE_TWITCH) }
+    var showAllCategories by remember { mutableStateOf(false) }
     val allEntries = remember(selectedCategory) { YuXiaJiEngine.allOmensForCategory(selectedCategory) }
     val currentEntry = remember(selectedCategory, currentShichen.number) {
         YuXiaJiEngine.lookupOmenEntry(selectedCategory, currentShichen.number)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Category chips
-        Row(
+        // 12-category selector with expand-all toggle so the last 4 categories are never hidden
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            OmenCategory.entries.forEach { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat,
-                    onClick = { selectedCategory = cat },
-                    label = { Text(cat.title, fontSize = 13.sp) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "选择杂占类目（共 12 类 · 当前：${selectedCategory.title}）",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MutedInk
                 )
+                Text(
+                    text = if (showAllCategories) "收起 ▲" else "展开全部12类 ▼",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = VermilionPrimary,
+                    modifier = Modifier.clickable { showAllCategories = !showAllCategories }
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            if (showAllCategories) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    OmenCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.title, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OmenCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.title, fontSize = 12.5.sp) }
+                        )
+                    }
+                }
             }
         }
 
@@ -132,6 +184,19 @@ fun OmenLookupScreen(
                             lineHeight = 17.sp,
                             color = MutedInk
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                onAskAi("我现在（${currentShichen.name}）遇到了「${selectedCategory.title}」，《玉匣记》原典云：「${currentEntry.original}」。请结合今日小六壬排盘，给我接地气的细解与温和提醒。")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("让 AI 结合今日卦象细解当前征兆", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -139,7 +204,7 @@ fun OmenLookupScreen(
             // Full 12-shichen reference table
             item {
                 Text(
-                    text = "十二时辰完整原典对照（卷四 · 附白话注释）",
+                    text = "十二时辰完整原典对照（卷四 · 点击任意时辰可问 AI）",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = VermilionPrimary,
@@ -160,7 +225,10 @@ fun OmenLookupScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(if (isNow) Color(0xFFFDF0EA) else Color.Transparent)
+                                    .background(if (isNow) HighlightRowBg else Color.Transparent)
+                                    .clickable {
+                                        onAskAi("我在「${sc.name}（${sc.rangeText}）」遇到了《玉匣记·${selectedCategory.title}》（原典：${entry.original}），请结合今日小六壬帮我解读一下。")
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.Top
                             ) {

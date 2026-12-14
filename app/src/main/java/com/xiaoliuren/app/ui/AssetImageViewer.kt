@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,12 +48,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xiaoliuren.app.ui.theme.ArtPaperBg
+import com.xiaoliuren.app.ui.theme.MutedInk
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,6 +86,7 @@ fun AssetBitmapImage(
     var imageBitmap by remember(cacheKey) {
         mutableStateOf(AssetBitmapCache.get(cacheKey)?.asImageBitmap())
     }
+    var loadFailed by remember(cacheKey) { mutableStateOf(false) }
 
     LaunchedEffect(cacheKey) {
         if (imageBitmap == null) {
@@ -92,33 +100,56 @@ fun AssetBitmapImage(
                     AssetBitmapCache.put(cacheKey, bmp)
                 }?.asImageBitmap()
             }
-            imageBitmap = loaded
+            if (loaded != null) {
+                imageBitmap = loaded
+            } else {
+                loadFailed = true
+            }
         }
     }
 
-    if (imageBitmap != null) {
-        Image(
-            bitmap = imageBitmap!!,
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = modifier
-        )
-    } else {
-        Box(
-            modifier = modifier.background(Color(0xFFF6F1E7)),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = VermilionPrimary
+    when {
+        imageBitmap != null -> {
+            Image(
+                bitmap = imageBitmap!!,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = modifier
             )
+        }
+        loadFailed -> {
+            Box(
+                modifier = modifier.background(ArtPaperBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Rounded.BrokenImage,
+                        contentDescription = null,
+                        tint = MutedInk,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text("原图暂不可用", fontSize = 10.sp, color = MutedInk)
+                }
+            }
+        }
+        else -> {
+            Box(
+                modifier = modifier.background(ArtPaperBg),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = VermilionPrimary
+                )
+            }
         }
     }
 }
 
 /**
- * Full-screen pinch-to-zoom & pan viewer for authentic scanned 《玉匣记》 talismans and book pages.
+ * Full-screen pinch-to-zoom & pan viewer with clamped pan bounds and Android 15 safe insets.
  */
 @Composable
 fun ZoomableAssetViewerDialog(
@@ -132,17 +163,22 @@ fun ZoomableAssetViewerDialog(
     val currentAsset = if (showFullPage && secondaryFullPageAsset != null) secondaryFullPageAsset else primaryAsset
     var scale by remember(currentAsset) { mutableFloatStateOf(1f) }
     var offset by remember(currentAsset) { mutableStateOf(Offset.Zero) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xEE181512))
+                .background(Color(0xF2151310))
+                .onSizeChanged { boxSize = it }
         ) {
-            // Zoomable image canvas
+            // Zoomable image canvas with clamped pan bounds
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -150,10 +186,16 @@ fun ZoomableAssetViewerDialog(
                         detectTransformGestures { _, pan, zoom, _ ->
                             val newScale = (scale * zoom).coerceIn(1f, 4.5f)
                             scale = newScale
-                            offset = if (newScale > 1f) {
-                                offset + pan
+                            if (newScale <= 1.01f) {
+                                offset = Offset.Zero
                             } else {
-                                Offset.Zero
+                                val maxX = (boxSize.width * (newScale - 1f) / 2f).coerceAtLeast(0f)
+                                val maxY = (boxSize.height * (newScale - 1f) / 2f).coerceAtLeast(0f)
+                                val next = offset + pan
+                                offset = Offset(
+                                    x = next.x.coerceIn(-maxX, maxX),
+                                    y = next.y.coerceIn(-maxY, maxY)
+                                )
                             }
                         }
                     }
@@ -177,7 +219,7 @@ fun ZoomableAssetViewerDialog(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 8.dp, vertical = 76.dp)
+                        .padding(horizontal = 8.dp, vertical = 92.dp)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -187,13 +229,14 @@ fun ZoomableAssetViewerDialog(
                 )
             }
 
-            // Top bar
+            // Top bar with Android 15 statusBarsPadding
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .background(Color(0xB8000000))
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .background(Color(0xCC000000))
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -254,20 +297,22 @@ fun ZoomableAssetViewerDialog(
                 }
             }
 
-            // Bottom caption
+            // Bottom caption with navigationBarsPadding
             if (!caption.isNullOrBlank()) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter),
-                    color = Color(0xCC1E1A16)
+                    color = Color(0xD91E1A16)
                 ) {
                     Text(
                         text = caption,
                         color = Color(0xFFF3ECE0),
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
             }

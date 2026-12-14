@@ -23,18 +23,31 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.CalendarViewMonth
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TempleBuddhist
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +55,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,10 +76,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xiaoliuren.app.ai.SavedDivinationRecord
+import com.xiaoliuren.app.ai.UserProfile
 import com.xiaoliuren.app.core.AuspiciousDayFinder
 import com.xiaoliuren.app.core.AuspiciousGoal
 import com.xiaoliuren.app.core.CalendarSnapshot
@@ -75,14 +93,18 @@ import com.xiaoliuren.app.core.NineStarsFateEngine
 import com.xiaoliuren.app.core.SolarTermEngine
 import com.xiaoliuren.app.core.SpecialOmenCatalog
 import com.xiaoliuren.app.core.WeatherOmenCatalog
+import com.xiaoliuren.app.core.XiaoLiuRenResult
 import com.xiaoliuren.app.core.YuXiaJiAssetRepository
 import com.xiaoliuren.app.core.ZhouGongDreamCatalog
 import com.xiaoliuren.app.core.ZodiacMatchEngine
+import com.xiaoliuren.app.ui.theme.ArtPaperBg
 import com.xiaoliuren.app.ui.theme.CrimsonBad
 import com.xiaoliuren.app.ui.theme.CrimsonBg
 import com.xiaoliuren.app.ui.theme.GoldAccent
 import com.xiaoliuren.app.ui.theme.GoldBg
+import com.xiaoliuren.app.ui.theme.HighlightRowBg
 import com.xiaoliuren.app.ui.theme.InkText
+import com.xiaoliuren.app.ui.theme.IsDarkTheme
 import com.xiaoliuren.app.ui.theme.IvorySurface
 import com.xiaoliuren.app.ui.theme.JadeBg
 import com.xiaoliuren.app.ui.theme.JadeGood
@@ -90,36 +112,59 @@ import com.xiaoliuren.app.ui.theme.MutedInk
 import com.xiaoliuren.app.ui.theme.PaperBackground
 import com.xiaoliuren.app.ui.theme.SubtleBorder
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
+import java.time.LocalDate
+
+enum class ToolboxGroup(val title: String) {
+    DIVINATION("起卦与复盘"),
+    ALMANAC("择日与神煞"),
+    FATE_FENGSHUI("命理与风水"),
+    CLASSICS("原典与典藏")
+}
 
 enum class ToolboxModule(
+    val group: ToolboxGroup,
     val title: String,
     val shortDesc: String,
     val icon: ImageVector,
-    val tint: Color,
-    val bg: Color
+    val tint: Color
 ) {
-    AUSPICIOUS_DAYS("专项选吉日", "18类避冲择吉", Icons.Rounded.EventAvailable, JadeGood, JadeBg),
-    TALISMANS("道家符箓馆", "55道原书真图", Icons.Rounded.Verified, Color(0xFFA83228), Color(0xFFFDF0EE)),
-    DREAM_DICT("周公解梦", "27类958条全本", Icons.Rounded.Bedtime, Color(0xFF4F468E), Color(0xFFF0EFFA)),
-    FENG_SHUI("阳宅九星", "洛书3×3飞星盘", Icons.Rounded.Explore, Color(0xFF1F6E75), Color(0xFFEAF5F6)),
-    NINE_STARS("九曜流年", "9年星君运势轴", Icons.Rounded.AutoAwesome, GoldAccent, GoldBg),
-    ZODIAC_MATCH("属相配婚", "冲合大利月车轿", Icons.Rounded.Favorite, VermilionPrimary, CrimsonBg),
-    SOLAR_TERMS("节气与占候", "七十二候观天象", Icons.Rounded.Eco, Color(0xFF3E7342), Color(0xFFEEF6EE)),
-    SPECIAL_OMENS("奇门杂占", "鸦鸣矩阵与响卜", Icons.Rounded.Psychology, Color(0xFF8C5B2B), Color(0xFFF8F2E8)),
-    DIMU_JING("六十年地母经", "全60甲子原诗", Icons.AutoMirrored.Rounded.MenuBook, Color(0xFF3F4E5A), Color(0xFFEDF1F4)),
-    FULL_BOOK("玉匣全书馆", "四卷257页+原图", Icons.AutoMirrored.Rounded.LibraryBooks, Color(0xFF7B3B2E), Color(0xFFF7ECE7))
+    CUSTOM_DIVINATION(ToolboxGroup.DIVINATION, "报数/自选起卦", "三数与任意时辰", Icons.Rounded.Casino, Color(0xFFC04236)),
+    DIVINATION_LOG(ToolboxGroup.DIVINATION, "卦例复盘本", "保存起卦与应验", Icons.Rounded.Bookmarks, Color(0xFFA85745)),
+
+    AUSPICIOUS_DAYS(ToolboxGroup.ALMANAC, "专项选吉日", "18类避冲择吉", Icons.Rounded.EventAvailable, Color(0xFF2E7D5E)),
+    MARRIAGE_ALMANAC(ToolboxGroup.ALMANAC, "婚嫁不将择日", "不将/禁婚/周堂", Icons.Rounded.VolunteerActivism, Color(0xFFB83B5E)),
+    ALL_SPIRITS_AUDIT(ToolboxGroup.ALMANAC, "全神煞体检", "卷二11冷门深煞", Icons.Rounded.HealthAndSafety, Color(0xFF9C3535)),
+    TRAVEL_ALMANAC(ToolboxGroup.ALMANAC, "出行择吉", "武侯图与12时方", Icons.Rounded.FlightTakeoff, Color(0xFF2E7A66)),
+    DEITY_CALENDAR(ToolboxGroup.ALMANAC, "神诞十斋日", "155条传统节俗", Icons.Rounded.TempleBuddhist, Color(0xFFB36B24)),
+
+    NINE_STARS(ToolboxGroup.FATE_FENGSHUI, "九曜流年", "9幅星君+9年轴", Icons.Rounded.AutoAwesome, Color(0xFFC28E32)),
+    FENG_SHUI(ToolboxGroup.FATE_FENGSHUI, "阳宅九星", "洛书3×3飞星盘", Icons.Rounded.Explore, Color(0xFF247C84)),
+    DREAM_DICT(ToolboxGroup.FATE_FENGSHUI, "周公解梦", "957条+48典故", Icons.Rounded.Bedtime, Color(0xFF5D53A8)),
+    ZODIAC_MATCH(ToolboxGroup.FATE_FENGSHUI, "属相配婚", "冲合大利月车轿", Icons.Rounded.Favorite, Color(0xFFC4423A)),
+    SOLAR_TERMS(ToolboxGroup.FATE_FENGSHUI, "节气与占候", "七十二候观天象", Icons.Rounded.Eco, Color(0xFF47854B)),
+    SPECIAL_OMENS(ToolboxGroup.FATE_FENGSHUI, "奇门杂占", "鸦鸣矩阵与响卜", Icons.Rounded.Psychology, Color(0xFF9E6B36)),
+
+    TALISMANS(ToolboxGroup.CLASSICS, "道家符箓馆", "55道原书真图", Icons.Rounded.Verified, Color(0xFFB93A2E)),
+    TWENTY_EIGHT_MANSIONS(ToolboxGroup.CLASSICS, "二十八宿馆", "28幅名将原画", Icons.Rounded.NightsStay, Color(0xFF346E91)),
+    SIXTY_JIAZI(ToolboxGroup.CLASSICS, "六十甲子台", "许真君作福全表", Icons.Rounded.CalendarViewMonth, Color(0xFF8C592D)),
+    GANZHI_REF(ToolboxGroup.CLASSICS, "干支月煞速查", "十干十二支月星", Icons.Rounded.GridView, Color(0xFF37706D)),
+    DIMU_JING(ToolboxGroup.CLASSICS, "六十年地母经", "全60甲子原诗", Icons.AutoMirrored.Rounded.MenuBook, Color(0xFF4E6270)),
+    FULL_BOOK(ToolboxGroup.CLASSICS, "玉匣全书馆", "四卷257页+12图", Icons.AutoMirrored.Rounded.LibraryBooks, Color(0xFF8D4738))
 }
 
 /**
- * Multi-row colorful icon grid popup opened from the TopAppBar toolbox button.
+ * 4-category grouped colorful icon grid popup + recent shortcuts strip.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolboxGridSheet(
+    recentModules: List<ToolboxModule> = emptyList(),
     onSelectModule: (ToolboxModule) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = IsDarkTheme
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -128,78 +173,129 @@ fun ToolboxGridSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "《玉匣记》超级大师工具箱",
-                style = MaterialTheme.typography.titleLarge,
-                color = VermilionPrimary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "全书 4 卷 257 页完整收录 · 55 道原书符图 · 10 大独立精品工具（内置 AI 全库同步学习）",
-                fontSize = 11.sp,
-                color = MutedInk
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            Column {
+                Text(
+                    text = "《玉匣记》超级大师工具箱（${ToolboxModule.entries.size}大模块）",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VermilionPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "55道原图符箓 · 9幅九曜星君 · 28幅二十八宿名将 · 四卷全文与12幅经典古图",
+                    fontSize = 11.sp,
+                    color = MutedInk
+                )
+            }
 
-            val rows = ToolboxModule.entries.chunked(3)
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                rows.forEach { rowItems ->
+            if (recentModules.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "最近使用",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GoldAccent
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { mod ->
+                        recentModules.take(3).forEach { mod ->
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { onSelectModule(mod) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = IvorySurface,
-                                border = BorderStroke(1.dp, SubtleBorder),
-                                shadowElevation = 1.dp
+                                shape = RoundedCornerShape(10.dp),
+                                color = GoldBg,
+                                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f))
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(mod.bg),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = mod.icon,
-                                            contentDescription = mod.title,
-                                            tint = mod.tint,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = mod.title,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = InkText,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(1.dp))
-                                    Text(
-                                        text = mod.shortDesc,
-                                        fontSize = 9.5.sp,
-                                        color = MutedInk,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1
-                                    )
+                                    Icon(mod.icon, contentDescription = null, tint = mod.tint, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(mod.title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkText, maxLines = 1)
                                 }
                             }
                         }
-                        repeat(3 - rowItems.size) {
+                        repeat((3 - recentModules.take(3).size).coerceAtLeast(0)) {
                             Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            ToolboxGroup.entries.forEach { grp ->
+                val mods = ToolboxModule.entries.filter { it.group == grp }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = grp.title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = VermilionPrimary
+                    )
+                    mods.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { mod ->
+                                val badgeBg = mod.tint.copy(alpha = if (isDark) 0.22f else 0.12f)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onSelectModule(mod) },
+                                    shape = RoundedCornerShape(13.dp),
+                                    color = IvorySurface,
+                                    border = BorderStroke(1.dp, SubtleBorder),
+                                    shadowElevation = 1.dp
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(badgeBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = mod.icon,
+                                                contentDescription = mod.title,
+                                                tint = mod.tint,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Text(
+                                            text = mod.title,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkText,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            text = mod.shortDesc,
+                                            fontSize = 9.sp,
+                                            color = MutedInk,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -212,34 +308,55 @@ fun ToolboxGridSheet(
 fun ToolboxDetailScreen(
     module: ToolboxModule,
     currentCalendar: CalendarSnapshot,
+    userProfile: UserProfile,
+    savedDivinations: List<SavedDivinationRecord>,
+    onSaveDivination: (String, String, XiaoLiuRenResult) -> Unit,
+    onUpdateVerification: (String, String, String) -> Unit,
+    onDeleteDivination: (String) -> Unit,
+    onInspectDateOnBoard: (LocalDate) -> Unit,
+    onOpenModule: (ToolboxModule) -> Unit,
     onAskAi: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     when (module) {
-        ToolboxModule.AUSPICIOUS_DAYS -> AuspiciousDaysPage(currentCalendar, onAskAi, modifier)
-        ToolboxModule.NINE_STARS -> NineStarsPage(currentCalendar, modifier)
+        ToolboxModule.CUSTOM_DIVINATION -> CustomDivinationWorkbenchPage(currentCalendar, onSaveDivination, onAskAi, modifier)
+        ToolboxModule.AUSPICIOUS_DAYS -> AuspiciousDaysPage(currentCalendar, userProfile, onInspectDateOnBoard, onOpenModule, onAskAi, modifier)
+        ToolboxModule.MARRIAGE_ALMANAC -> MarriageAlmanacPage(currentCalendar, userProfile, onInspectDateOnBoard, onAskAi, modifier)
+        ToolboxModule.NINE_STARS -> NineStarsPage(currentCalendar, userProfile, modifier)
         ToolboxModule.DREAM_DICT -> DreamDictionaryPage(onAskAi, modifier)
-        ToolboxModule.ZODIAC_MATCH -> ZodiacMatchPage(modifier)
-        ToolboxModule.FENG_SHUI -> FengShuiPage(currentCalendar, modifier)
+        ToolboxModule.TWENTY_EIGHT_MANSIONS -> TwentyEightMansionsGalleryPage(currentCalendar, modifier)
+        ToolboxModule.SIXTY_JIAZI -> SixtyJiaziWorkbenchPage(currentCalendar, modifier)
+        ToolboxModule.ZODIAC_MATCH -> ZodiacMatchPage(currentCalendar, userProfile, onInspectDateOnBoard, onAskAi, modifier)
+        ToolboxModule.TRAVEL_ALMANAC -> TravelAlmanacPage(currentCalendar, modifier)
+        ToolboxModule.DEITY_CALENDAR -> DeityAndZhaiCalendarPage(currentCalendar, modifier)
+        ToolboxModule.FENG_SHUI -> FengShuiPage(currentCalendar, userProfile, modifier)
         ToolboxModule.SOLAR_TERMS -> SolarTermsPage(currentCalendar, modifier)
         ToolboxModule.SPECIAL_OMENS -> SpecialOmensPage(modifier)
+        ToolboxModule.ALL_SPIRITS_AUDIT -> FullSpiritsAuditPage(currentCalendar, onInspectDateOnBoard, modifier)
+        ToolboxModule.GANZHI_REF -> GanZhiAndMonthlySpiritsPage(currentCalendar, modifier)
+        ToolboxModule.DIVINATION_LOG -> DivinationNotebookPage(savedDivinations, onUpdateVerification, onDeleteDivination, modifier)
         ToolboxModule.TALISMANS -> AuthenticTalismansPage(currentCalendar, onAskAi, modifier)
         ToolboxModule.DIMU_JING -> DimuJingPage(currentCalendar, modifier)
         ToolboxModule.FULL_BOOK -> FullBookEncyclopediaPage(onAskAi, modifier)
     }
 }
 
-// ---------- 1. 专项选吉日大师（18类 + 避本人冲煞 + 30/60/90天） ----------
+// ---------- 1. 专项选吉日大师（18类 + 自动联动本命避冲煞 + 30/60/90天 + 一键看12时辰盘） ----------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuspiciousDaysPage(
     cal: CalendarSnapshot,
+    userProfile: UserProfile,
+    onInspectDateOnBoard: (LocalDate) -> Unit,
+    onOpenModule: (ToolboxModule) -> Unit,
     onAskAi: (String) -> Unit,
     modifier: Modifier
 ) {
     var selectedGoal by remember { mutableStateOf(AuspiciousGoal.MOVE_HOUSE) }
     var scanDays by remember { mutableIntStateOf(30) }
-    var avoidZodiacIdx by remember { mutableIntStateOf(-1) } // -1 = 不限
+    var avoidZodiacIdx by remember(userProfile) {
+        mutableIntStateOf(if (userProfile.enabled) userProfile.zodiacIndex else -1)
+    }
     val candidates = remember(selectedGoal, scanDays, avoidZodiacIdx, cal.effectiveDate) {
         AuspiciousDayFinder.findBestDays(
             goal = selectedGoal,
@@ -315,6 +432,26 @@ private fun AuspiciousDaysPage(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("原典依据：${selectedGoal.classicName}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkText)
                     Text("白话提示：${selectedGoal.plainTip}", fontSize = 11.sp, lineHeight = 16.sp, color = MutedInk)
+
+                    if (selectedGoal == AuspiciousGoal.MARRIAGE) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenModule(ToolboxModule.MARRIAGE_ALMANAC) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = GoldBg,
+                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "💍 办婚嫁大事？一键进入「婚嫁不将择日」深查《不将图》《禁婚年》《周堂图》 ›",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = VermilionPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -366,16 +503,29 @@ private fun AuspiciousDaysPage(
                             lineHeight = 16.sp,
                             color = MutedInk
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "让 AI 细算这一天的具体吉时与注意事项 ›",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = VermilionPrimary,
-                            modifier = Modifier.clickable {
-                                onAskAi("我计划在 ${item.solarDateText}（${item.lunarShortText} ${item.dayGanZhi}日）办理「${selectedGoal.title}」，请帮我算一下这一天最推荐的吉时和具体注意事项。")
-                            }
-                        )
+                        Spacer(modifier = Modifier.height(7.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "首页看该日12时辰全盘 ›",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = JadeGood,
+                                modifier = Modifier.clickable { onInspectDateOnBoard(item.solarDate) }
+                            )
+                            Text(
+                                text = "让 AI 细算吉时 ›",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = VermilionPrimary,
+                                modifier = Modifier.clickable {
+                                    onAskAi("我计划在 ${item.solarDateText}（${item.lunarShortText} ${item.dayGanZhi}日）办理「${selectedGoal.title}」，请帮我算一下这一天最推荐的吉时和具体注意事项。")
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -383,16 +533,30 @@ private fun AuspiciousDaysPage(
     }
 }
 
-// ---------- 2. 九曜星君流年命限（含未来9年完整运势轴） ----------
+// ---------- 2. 九曜星君流年命限（按农历岁次 + 联动本命 + 快速年份输入 + 原书木刻圣像） ----------
 @Composable
-private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
-    var birthYear by remember { mutableIntStateOf(1998) }
-    var isMale by remember { mutableStateOf(true) }
-    val result = remember(birthYear, isMale, cal.effectiveDate.year) {
-        NineStarsFateEngine.calculate(birthYear, isMale, cal.effectiveDate.year)
+private fun NineStarsPage(cal: CalendarSnapshot, userProfile: UserProfile, modifier: Modifier) {
+    val activeLunarYear = cal.lunarDate.year
+    var birthYear by remember(userProfile) { mutableIntStateOf(userProfile.birthYear) }
+    var isMale by remember(userProfile) { mutableStateOf(userProfile.isMale) }
+    var zoomStarAsset by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val result = remember(birthYear, isMale, activeLunarYear) {
+        NineStarsFateEngine.calculate(birthYear, isMale, activeLunarYear)
     }
-    val timeline = remember(birthYear, isMale, cal.effectiveDate.year) {
-        NineStarsFateEngine.nineYearTimeline(birthYear, isMale, cal.effectiveDate.year)
+    val timeline = remember(birthYear, isMale, activeLunarYear) {
+        NineStarsFateEngine.nineYearTimeline(birthYear, isMale, activeLunarYear)
+    }
+    val portraitAsset = remember(result.star.name) {
+        YuXiaJiAssetRepository.starPortraitAsset(result.star.name)
+    }
+
+    if (zoomStarAsset != null) {
+        ZoomableAssetViewerDialog(
+            title = zoomStarAsset!!.first,
+            primaryAsset = zoomStarAsset!!.second,
+            caption = "原出《绘图全本玉匣记·卷一·九曜星君值男女命限图》",
+            onDismiss = { zoomStarAsset = null }
+        )
     }
 
     LazyColumn(
@@ -406,36 +570,32 @@ private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
                 colors = CardDefaults.cardColors(containerColor = IvorySurface),
                 border = BorderStroke(1.dp, SubtleBorder)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("设置出生年份与性别（按传统虚岁推算）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                    Spacer(modifier = Modifier.height(10.dp))
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = isMale, onClick = { isMale = true }, label = { Text("男命") })
-                            FilterChip(selected = !isMale, onClick = { isMale = false }, label = { Text("女命") })
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { if (birthYear > 1930) birthYear-- }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("-1年")
-                            }
-                            Text("${birthYear}年", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = InkText)
-                            OutlinedButton(onClick = { if (birthYear < cal.effectiveDate.year) birthYear++ }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("+1年")
-                            }
+                        Text("出生年份与性别（按农历岁次虚岁推算）", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = isMale, onClick = { isMale = true }, label = { Text("男命", fontSize = 12.sp) })
+                            FilterChip(selected = !isMale, onClick = { isMale = false }, label = { Text("女命", fontSize = 12.sp) })
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    YearInputStepper(
+                        year = birthYear,
+                        minYear = 1920,
+                        maxYear = activeLunarYear,
+                        suffixText = "年",
+                        onYearChange = { birthYear = it }
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(1980, 1985, 1990, 1995, 1998, 2000, 2002, 2005).forEach { y ->
+                        listOf(1975, 1980, 1985, 1990, 1995, 1998, 2000, 2002, 2005).forEach { y ->
                             FilterChip(
                                 selected = birthYear == y,
                                 onClick = { birthYear = y },
@@ -460,7 +620,7 @@ private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${result.targetYear}年值年：${result.star.name}",
+                            text = "${cal.lunarDate.ganZhiYear}年值年：${result.star.name}",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = VermilionPrimary
@@ -480,6 +640,34 @@ private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
                         fontSize = 12.sp,
                         color = MutedInk
                     )
+                    // Authentic woodblock portrait of the yearly Nine Star deity
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(172.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ArtPaperBg)
+                            .clickable { zoomStarAsset = "${result.star.name}原书木刻圣像" to portraitAsset },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AssetBitmapImage(
+                            assetPath = portraitAsset,
+                            contentDescription = result.star.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(4.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xAA000000),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("点击放大星君原画", fontSize = 9.5.sp, color = Color.White)
+                            }
+                        }
+                    }
                     HorizontalDivider(color = SubtleBorder)
                     Text(text = "原典诗诀：${result.star.poem}", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = InkText)
                     Text(text = "原书断语：${result.star.originalSummary}（${result.star.descendDay}）", fontSize = 12.sp, color = InkText.copy(alpha = 0.85f))
@@ -511,7 +699,7 @@ private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (isNow) Color(0xFFFDF0EA) else Color.Transparent)
+                                .background(if (isNow) HighlightRowBg else Color.Transparent)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -548,13 +736,13 @@ private fun NineStarsPage(cal: CalendarSnapshot, modifier: Modifier) {
     }
 }
 
-// ---------- 3. 《周公解梦全书》双模式（精讲白话 + 原书27类958条全本 + AI联解） ----------
+// ---------- 3. 《周公解梦全书》三模式（精讲白话 + 原书27类957条全本 + 集古梦兆48典故） ----------
 @Composable
 private fun DreamDictionaryPage(
     onAskAi: (String) -> Unit,
     modifier: Modifier
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0 = 精讲白话版, 1 = 原书全本958条
+    var mode by remember { mutableIntStateOf(0) } // 0 = 精讲白话版, 1 = 原书全本958条, 2 = 集古梦兆48典故
     var query by remember { mutableStateOf("") }
     var selectedCat by remember { mutableStateOf("全部") }
     var selectedFullSec by remember { mutableStateOf("全部") }
@@ -564,31 +752,47 @@ private fun DreamDictionaryPage(
     val fullMatches = remember(query, selectedFullSec) {
         YuXiaJiAssetRepository.searchFullDreams(query, selectedFullSec)
     }
+    val ancientStories = remember(query) {
+        YuXiaJiAssetRepository.searchAncientDreams(query)
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
                 selected = mode == 0,
                 onClick = { mode = 0 },
-                label = { Text("精讲白话版 (${ZhouGongDreamCatalog.ENTRIES.size})", fontSize = 12.sp) }
+                label = { Text("精讲白话 (${ZhouGongDreamCatalog.ENTRIES.size})", fontSize = 11.5.sp) }
             )
             FilterChip(
                 selected = mode == 1,
                 onClick = { mode = 1 },
-                label = { Text("原书全本27类 (${YuXiaJiAssetRepository.allFullDreams().size}条)", fontSize = 12.sp) }
+                label = { Text("原书全本 (${YuXiaJiAssetRepository.allFullDreams().size}条)", fontSize = 11.5.sp) }
+            )
+            FilterChip(
+                selected = mode == 2,
+                onClick = { mode = 2 },
+                label = { Text("集古梦兆 (${YuXiaJiAssetRepository.allAncientDreams().size}典)", fontSize = 11.5.sp) }
             )
         }
 
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("输入梦境关键词（如：蛇、掉牙、大水、考试、飞、亲人）", fontSize = 13.sp) },
+            placeholder = { Text("搜梦境（支持「水」「昨晚梦见掉牙」「发财」等）", fontSize = 12.5.sp) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(22.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -601,6 +805,20 @@ private fun DreamDictionaryPage(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         )
+
+        if (query.isNotBlank()) {
+            val activeCount = when (mode) {
+                0 -> curatedMatches.size
+                1 -> fullMatches.size
+                else -> ancientStories.size
+            }
+            Text(
+                text = "共匹配 $activeCount 条相关梦兆（已按核心词相关性优先排序）",
+                fontSize = 11.sp,
+                color = JadeGood,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            )
+        }
 
         if (query.isNotBlank()) {
             Button(
@@ -657,32 +875,43 @@ private fun DreamDictionaryPage(
                     }
                 }
 
-                items(curatedMatches) { item ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = IvorySurface,
-                        border = BorderStroke(1.dp, SubtleBorder)
-                    ) {
-                        Column(modifier = Modifier.padding(11.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(item.keywords, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                                Text(item.category, fontSize = 10.5.sp, color = MutedInk)
+                if (curatedMatches.isEmpty()) {
+                    item {
+                        EmptySearchState(
+                            query = query,
+                            hint = "精讲白话版暂未收录此词，可切到上方「原书全本(957条)」或直接问 AI。",
+                            onClear = { query = ""; selectedCat = "全部" },
+                            onAskAi = { onAskAi("我昨晚梦见「${query.trim()}」，请结合《玉匣记·周公解梦全书》给我解读一下。") }
+                        )
+                    }
+                } else {
+                    items(curatedMatches) { item ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = IvorySurface,
+                            border = BorderStroke(1.dp, SubtleBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(11.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(item.keywords, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                                    Text(item.category, fontSize = 10.5.sp, color = MutedInk)
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(item.original, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkText)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("白话：${item.plainNote}", fontSize = 11.5.sp, lineHeight = 16.5.sp, color = MutedInk)
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(item.original, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkText)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text("白话：${item.plainNote}", fontSize = 11.5.sp, lineHeight = 16.5.sp, color = MutedInk)
                         }
                     }
                 }
             }
-        } else {
-            // Full 958 authentic entries across all 27 chapters
+        } else if (mode == 1) {
+            // Full 957 authentic entries across all 27 chapters
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -704,42 +933,102 @@ private fun DreamDictionaryPage(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(fullMatches) { rec ->
-                    val moodColor = when (rec.mood) {
-                        "吉兆" -> JadeGood
-                        "慎防" -> CrimsonBad
-                        else -> GoldAccent
+                if (fullMatches.isEmpty()) {
+                    item {
+                        EmptySearchState(
+                            query = query,
+                            hint = "换个更简短的核心词（如「水」「牙」「蛇」「钱」），或直接让 AI 解梦。",
+                            onClear = { query = ""; selectedFullSec = "全部" },
+                            onAskAi = { onAskAi("我昨晚梦见「${query.trim()}」，请结合《玉匣记·周公解梦全书》给我温柔解读。") }
+                        )
                     }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onAskAi("请用现代白话解读《玉匣记·周公解梦全书》原典这句：「${rec.text}」（所属类目：${rec.sec}）。")
-                            },
-                        shape = RoundedCornerShape(10.dp),
-                        color = IvorySurface,
-                        border = BorderStroke(1.dp, SubtleBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                } else {
+                    items(fullMatches) { rec ->
+                        val moodColor = when (rec.mood) {
+                            "吉兆" -> JadeGood
+                            "慎防" -> CrimsonBad
+                            else -> GoldAccent
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAskAi("请用现代白话解读《玉匣记·周公解梦全书》原典这句：「${rec.text}」（所属类目：${rec.sec}）。")
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = IvorySurface,
+                            border = BorderStroke(1.dp, SubtleBorder)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(rec.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = InkText)
-                                Text("${rec.sec} · 点此让 AI 白话细讲", fontSize = 10.sp, color = MutedInk)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(5.dp),
-                                color = moodColor.copy(alpha = 0.12f)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = rec.mood,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = moodColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(rec.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = InkText)
+                                    if (rec.plain.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = rec.plain,
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.5.sp,
+                                            color = MutedInk
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text("${rec.sec} · 点此让 AI 结合个人情况深解 ›", fontSize = 9.5.sp, color = MutedInk.copy(alpha = 0.8f))
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(5.dp),
+                                    color = moodColor.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = rec.mood,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = moodColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // 48 Classic Ancient Dream Stories (《集古梦兆》&《异梦纪略》)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (ancientStories.isEmpty()) {
+                    item {
+                        EmptySearchState(
+                            query = query,
+                            hint = "可搜「松」「日」「蛇」「官」「文」查看经典占梦故事。",
+                            onClear = { query = "" },
+                            onAskAi = { onAskAi("请讲讲古代关于梦见「${query.trim()}」的解梦典故。") }
+                        )
+                    }
+                } else {
+                    items(ancientStories) { st ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAskAi("请用生动现代白话给我讲讲《玉匣记·集古梦兆》里的典故「${st.title}」：${st.content.take(120)}")
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = IvorySurface,
+                            border = BorderStroke(1.dp, SubtleBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("《${st.title}》", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                                    Text("点此听 AI 讲典故 ›", fontSize = 10.5.sp, color = JadeGood)
+                                }
+                                Text(st.content, fontSize = 12.sp, lineHeight = 18.sp, color = InkText)
                             }
                         }
                     }
@@ -749,19 +1038,46 @@ private fun DreamDictionaryPage(
     }
 }
 
-// ---------- 4. 属相配婚全书（冲合 + 行嫁大利月 + 忌三相 + 车轿与安床方） ----------
+// ---------- 4. 属相配婚全书（联动本命档案 + 冲合 + 行嫁大利月 + 车轿安床 + 不将吉日） ----------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ZodiacMatchPage(modifier: Modifier) {
-    var maleIdx by remember { mutableIntStateOf(4) }   // 龙
-    var femaleIdx by remember { mutableIntStateOf(9) } // 鸡
+private fun ZodiacMatchPage(
+    cal: CalendarSnapshot,
+    userProfile: UserProfile,
+    onInspectDateOnBoard: (LocalDate) -> Unit,
+    onAskAi: (String) -> Unit,
+    modifier: Modifier
+) {
+    var subTab by remember { mutableIntStateOf(0) } // 0=生肖冲合与车轿方, 1=不将吉日·禁婚年·周堂
+    var maleIdx by remember(userProfile) {
+        mutableIntStateOf(if (userProfile.enabled && userProfile.isMale) userProfile.zodiacIndex else 4)
+    }
+    var femaleIdx by remember(userProfile) {
+        mutableIntStateOf(if (userProfile.enabled && !userProfile.isMale) userProfile.zodiacIndex else 9)
+    }
+    var zoomDiagram by remember { mutableStateOf<Pair<String, String>?>(null) }
     val result = remember(maleIdx, femaleIdx) { ZodiacMatchEngine.evaluate(maleIdx, femaleIdx) }
+
+    if (zoomDiagram != null) {
+        ZoomableAssetViewerDialog(
+            title = zoomDiagram!!.first,
+            primaryAsset = zoomDiagram!!.second,
+            onDismiss = { zoomDiagram = null }
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("生肖冲合与车轿方", fontSize = 12.sp) })
+                FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("不将吉日 · 禁婚年 · 周堂", fontSize = 12.sp) })
+            }
+        }
+
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -788,71 +1104,166 @@ private fun ZodiacMatchPage(modifier: Modifier) {
             }
         }
 
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = IvorySurface),
-                border = BorderStroke(1.2.dp, VermilionPrimary.copy(alpha = 0.4f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "男${result.maleZodiac} × 女${result.femaleZodiac} · ${result.relationTag}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = VermilionPrimary
-                        )
-                        Surface(shape = RoundedCornerShape(6.dp), color = if (result.score >= 80) JadeBg else GoldBg) {
+        if (subTab == 0) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = IvorySurface),
+                    border = BorderStroke(1.2.dp, VermilionPrimary.copy(alpha = 0.4f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "契合度 ${result.score}",
-                                fontSize = 11.5.sp,
+                                text = "男${result.maleZodiac} × 女${result.femaleZodiac} · ${result.relationTag}",
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (result.score >= 80) JadeGood else GoldAccent,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                color = VermilionPrimary
                             )
+                            Surface(shape = RoundedCornerShape(6.dp), color = if (result.score >= 80) JadeBg else GoldBg) {
+                                Text(
+                                    text = "契合度 ${result.score}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (result.score >= 80) JadeGood else GoldAccent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
+                        Text(result.classicBasis, fontSize = 12.5.sp, color = InkText)
+                        Text("💡 相处白话：${result.plainAdvice}", fontSize = 12.sp, lineHeight = 18.sp, color = MutedInk)
+                        HorizontalDivider(color = SubtleBorder)
+                        Text("女命行嫁大利月（属${result.femaleZodiac}）：农历 ${result.brideBestMonths}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = JadeGood)
+                        Text("备选媒人小利月：农历 ${result.brideGoodMonths}", fontSize = 11.5.sp, color = MutedInk)
+                        HorizontalDivider(color = SubtleBorder)
+                        Text("娶送女客忌三相（卷三 p.164）：${result.avoidGuestZodiacs}", fontSize = 12.sp, color = InkText)
+                        Text("上下车轿朝向（卷三 p.165）：${result.carriageDirection}", fontSize = 12.sp, color = InkText)
+                        Text("传统安床坐帐（卷三 p.165）：${result.bedPlacement}", fontSize = 12.sp, color = InkText)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { zoomDiagram = "《玉匣记·嫁娶不将图》（p.160）" to "yuxiaji_pages/page_160.webp" },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text("看原书嫁娶不将图", fontSize = 11.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { zoomDiagram = "《玉匣记·嫁娶周堂图》（p.163）" to "yuxiaji_pages/page_163.webp" },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text("看原书嫁娶周堂图", fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                        Text("注：以上婚俗方位整理自《玉匣记·卷三》，现代办婚礼以双方舒心方便为主。", fontSize = 10.5.sp, color = MutedInk)
                     }
-                    Text(result.classicBasis, fontSize = 12.5.sp, color = InkText)
-                    Text("💡 相处白话：${result.plainAdvice}", fontSize = 12.sp, lineHeight = 18.sp, color = MutedInk)
-                    HorizontalDivider(color = SubtleBorder)
-                    Text("女命行嫁大利月（属${result.femaleZodiac}）：农历 ${result.brideBestMonths}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = JadeGood)
-                    Text("备选媒人小利月：农历 ${result.brideGoodMonths}", fontSize = 11.5.sp, color = MutedInk)
-                    HorizontalDivider(color = SubtleBorder)
-                    Text("娶送女客忌三相（卷三 p.164）：${result.avoidGuestZodiacs}", fontSize = 12.sp, color = InkText)
-                    Text("上下车轿朝向（卷三 p.165）：${result.carriageDirection}", fontSize = 12.sp, color = InkText)
-                    Text("传统安床坐帐（卷三 p.165）：${result.bedPlacement}", fontSize = 12.sp, color = InkText)
-                    Text("注：以上婚俗方位整理自《玉匣记·卷三》，现代办婚礼以双方舒心方便为主。", fontSize = 10.5.sp, color = MutedInk)
                 }
+            }
+        } else {
+            item {
+                DeepMarriageAutoColumn(
+                    maleZodiacIdx = maleIdx,
+                    femaleZodiacIdx = femaleIdx,
+                    currentCalendar = cal,
+                    onInspectDateOnBoard = onInspectDateOnBoard,
+                    onAskAi = onAskAi
+                )
             }
         }
     }
 }
 
-// ---------- 5. 阳宅风水与可视化 3×3 洛书九宫飞星盘 ----------
+// ---------- 5. 阳宅风水与交互式 3×3 洛书九宫飞星盘（按农历岁次 + 点击格子弹详解） ----------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
-    var houseIdx by remember { mutableIntStateOf(1) } // 默认坎宅（坐北朝南）
-    var gridMode by remember { mutableIntStateOf(0) } // 0 = 流年飞星盘, 1 = 流月飞星盘
+private fun FengShuiPage(cal: CalendarSnapshot, userProfile: UserProfile, modifier: Modifier) {
+    val activeLunarYear = cal.lunarDate.year
+    var houseIdx by remember(userProfile) { mutableIntStateOf(userProfile.houseIndex) }
+    var gridMode by remember { mutableIntStateOf(0) } // 0=流年, 1=流月, 2=流日, 3=流时
+    var inspectingCell by remember { mutableStateOf<FengShuiEngine.LuoShuCell?>(null) }
+
     val sectors = remember(houseIdx) { FengShuiEngine.baZhaiSectors(houseIdx) }
-    val yearStar = remember(cal.effectiveDate.year) { FengShuiEngine.yearZiBai(cal.effectiveDate.year) }
-    val monthStar = remember(cal.lunarDate.year, cal.lunarDate.month) {
-        FengShuiEngine.monthZiBai(cal.lunarDate.year, cal.lunarDate.month)
+    val yearStar = remember(activeLunarYear) { FengShuiEngine.yearZiBai(activeLunarYear) }
+    val monthStar = remember(activeLunarYear, cal.lunarDate.month) {
+        FengShuiEngine.monthZiBai(activeLunarYear, cal.lunarDate.month)
     }
-    val spirits = remember(cal.effectiveDate.year) { FengShuiEngine.annualSpirits(cal.effectiveDate.year) }
-    val activeCenter = if (gridMode == 0) yearStar else monthStar
+    val dayStar = remember(cal.effectiveDate) { FengShuiEngine.dayZiBai(cal.effectiveDate) }
+    val hourStar = remember(cal.effectiveDate, cal.shichen.number) {
+        FengShuiEngine.hourZiBai(cal.effectiveDate, cal.shichen.number)
+    }
+    val spirits = remember(activeLunarYear) { FengShuiEngine.annualSpirits(activeLunarYear) }
+    val activeCenter = when (gridMode) {
+        0 -> yearStar
+        1 -> monthStar
+        2 -> dayStar
+        else -> hourStar
+    }
+    val activeModeLabel = when (gridMode) {
+        0 -> "${cal.lunarDate.ganZhiYear}年流年盘"
+        1 -> "${cal.lunarDate.monthText}流月盘"
+        2 -> "今日(${cal.dayGanZhi.text})流日盘"
+        else -> "${cal.shichen.name}流时盘"
+    }
     val luoShuCells = remember(activeCenter.number) { FengShuiEngine.luoShuFlyingGrid(activeCenter.number) }
+
+    if (inspectingCell != null) {
+        val cell = inspectingCell!!
+        val star = cell.flyingStar
+        val practicalTip = when (star.number) {
+            1 -> "人缘与桃花文昌位：适合放干净桌面、插鲜花或作为日常社交接待区，保持清爽明亮。"
+            2 -> "二黑病符位：重在保持通风干净、不堆旧药杂物，尽量减少在此方剧烈敲打装修。"
+            3 -> "三碧是非位：适合低调收纳、减少杂乱堆积，心态平和可化小口舌。"
+            4 -> "四绿文昌位：极适合放书桌、电脑办公或绿植，利于读书备考、写方案与灵感创作。"
+            5 -> "五黄煞位：宜静不宜动，保持干净整洁少折腾，忌大拆大改与重物长期震动。"
+            6 -> "六白偏财驿马位：适合放置常用公文包、工作台或金属摆件，利差旅洽谈与职场晋升。"
+            7 -> "七赤破军位：注意锁好门窗、管好重要财务单据，宜清爽简洁。"
+            8 -> "八白正财位：适合作为客厅聚气区或常活动空间，光线明亮、暖色点缀更旺家气。"
+            else -> "九紫喜庆位：当旺喜神方，极适合客厅常坐、暖光照明或添置喜庆饰品旺感情人缘。"
+        }
+        AlertDialog(
+            onDismissRequest = { inspectingCell = null },
+            containerColor = IvorySurface,
+            title = {
+                Text(
+                    text = "${cell.direction} · ${star.name}",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (star.isAuspicious) JadeGood else VermilionPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("所属盘面：$activeModeLabel（原宫数：${cell.basePalaceNum}）", fontSize = 11.5.sp, color = MutedInk)
+                    Text("飞星五行：属${star.element} · ${if (star.isAuspicious) "吉星照临" else "宜静慎用"}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkText)
+                    HorizontalDivider(color = SubtleBorder)
+                    Text("原典星性：${star.plainNote}", fontSize = 12.5.sp, lineHeight = 18.sp, color = InkText)
+                    Surface(shape = RoundedCornerShape(8.dp), color = if (star.isAuspicious) JadeBg else GoldBg) {
+                        Text(
+                            text = "💡 现代居家布置建议：$practicalTip",
+                            fontSize = 12.sp,
+                            lineHeight = 17.5.sp,
+                            color = InkText,
+                            modifier = Modifier.padding(9.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { inspectingCell = null }) { Text("知道了") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Visual 3x3 LuoShu Flying Star Square (传统上南下北)
+        // Visual interactive 3x3 LuoShu Flying Star Square (传统上南下北)
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -860,16 +1271,18 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
                 border = BorderStroke(1.dp, SubtleBorder)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
+                    Text("《洛书》九宫飞星盘（上南下北 · 点击任意方位看详解）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("《洛书》九宫飞星盘（上南下北）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = gridMode == 0, onClick = { gridMode = 0 }, label = { Text("${cal.effectiveDate.year}年盘", fontSize = 11.sp) })
-                            FilterChip(selected = gridMode == 1, onClick = { gridMode = 1 }, label = { Text("${cal.lunarDate.monthText}盘", fontSize = 11.sp) })
-                        }
+                        FilterChip(selected = gridMode == 0, onClick = { gridMode = 0 }, label = { Text("${cal.lunarDate.ganZhiYear}年盘", fontSize = 11.sp) })
+                        FilterChip(selected = gridMode == 1, onClick = { gridMode = 1 }, label = { Text("${cal.lunarDate.monthText}月盘", fontSize = 11.sp) })
+                        FilterChip(selected = gridMode == 2, onClick = { gridMode = 2 }, label = { Text("今日(${cal.dayGanZhi.text})日盘", fontSize = 11.sp) })
+                        FilterChip(selected = gridMode == 3, onClick = { gridMode = 3 }, label = { Text("${cal.shichen.name}时盘", fontSize = 11.sp) })
                     }
                     Text(
                         text = "入中宫：${activeCenter.name}（属${activeCenter.element}）· ${activeCenter.plainNote}",
@@ -879,7 +1292,7 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // 3x3 grid
+                    // Interactive 3x3 grid
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         luoShuCells.chunked(3).forEach { rowCells ->
                             Row(
@@ -890,7 +1303,9 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
                                     val star = cell.flyingStar
                                     val isCenter = cell.basePalaceNum == 5
                                     Surface(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { inspectingCell = cell },
                                         shape = RoundedCornerShape(10.dp),
                                         color = when {
                                             isCenter -> GoldBg
@@ -915,7 +1330,7 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
                                                 color = if (star.isAuspicious) JadeGood else CrimsonBad
                                             )
                                             Text(
-                                                text = "${star.element} · ${if (star.isAuspicious) "吉" else "慎"}",
+                                                text = "${star.element} · ${if (star.isAuspicious) "吉" else "慎"} ›",
                                                 fontSize = 9.5.sp,
                                                 color = InkText.copy(alpha = 0.75f)
                                             )
@@ -929,7 +1344,7 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
             }
         }
 
-        // Annual FengShui Spirits (太岁/岁破/三煞/大将军)
+        // Annual FengShui Spirits (太岁/岁破/三煞/大将军 · 按农历岁次)
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -937,7 +1352,7 @@ private fun FengShuiPage(cal: CalendarSnapshot, modifier: Modifier) {
                 border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.4f))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${cal.effectiveDate.year} ${spirits.yearGanZhi} 年家神煞方位（卷三 p.174-178）", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                    Text("${activeLunarYear} ${spirits.yearGanZhi} 年家神煞方位（卷三 p.174-178）", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
                     Text("• 太岁方：${spirits.taiSuiDir} ｜ 岁破方：${spirits.suiPoDir}", fontSize = 12.sp, color = InkText)
                     Text("• 三煞方：${spirits.threeShaDir}", fontSize = 12.sp, color = InkText)
                     Text("• 大将军方：${spirits.grandGeneralDir}", fontSize = 12.sp, color = InkText)
@@ -1046,7 +1461,7 @@ private fun SolarTermsPage(cal: CalendarSnapshot, modifier: Modifier) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isNow) Color(0xFFFDF0EA) else IvorySurface,
+                        color = if (isNow) HighlightRowBg else IvorySurface,
                         border = BorderStroke(1.dp, if (isNow) VermilionPrimary else SubtleBorder)
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
@@ -1165,18 +1580,16 @@ private fun SpecialOmensPage(modifier: Modifier) {
     }
 }
 
-// ---------- 9. 六十年《地母经》全 60 甲子原诗完整收录（卷四 p.241-257） ----------
+// ---------- 9. 六十年《地母经》全 60 甲子原诗与专属白话（按农历岁次 + 快速年份输入） ----------
 @Composable
 private fun DimuJingPage(cal: CalendarSnapshot, modifier: Modifier) {
-    var queryYear by remember { mutableIntStateOf(cal.effectiveDate.year) }
+    var queryYear by remember(cal.lunarDate.year) { mutableIntStateOf(cal.lunarDate.year) }
     var searchText by remember { mutableStateOf("") }
     val selectedFull = remember(queryYear) { YuXiaJiAssetRepository.dimuForSolarYear(queryYear) }
     val selectedSummary = remember(queryYear) { DimuJingCatalog.forYear(queryYear) }
     val all60 = remember { YuXiaJiAssetRepository.allDimu60() }
     val filtered60 = remember(searchText, all60) {
-        val q = searchText.trim()
-        if (q.isEmpty()) all60
-        else all60.filter { it.ganZhi.contains(q) || it.sampleYears.contains(q) || it.verse.contains(q) }
+        YuXiaJiAssetRepository.searchDimu60(searchText)
     }
 
     LazyColumn(
@@ -1190,22 +1603,15 @@ private fun DimuJingPage(cal: CalendarSnapshot, modifier: Modifier) {
                 colors = CardDefaults.cardColors(containerColor = GoldBg),
                 border = BorderStroke(1.2.dp, GoldAccent.copy(alpha = 0.5f))
             ) {
-                Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("${queryYear} · ${selectedFull?.ganZhi ?: selectedSummary.ganZhi}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { if (queryYear > 1900) queryYear-- }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("-1年", fontSize = 11.5.sp)
-                            }
-                            OutlinedButton(onClick = { if (queryYear < 2100) queryYear++ }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("+1年", fontSize = 11.5.sp)
-                            }
-                        }
-                    }
+                Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${queryYear} · ${selectedFull?.ganZhi ?: selectedSummary.ganZhi}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                    YearInputStepper(
+                        year = queryYear,
+                        minYear = 1900,
+                        maxYear = 2100,
+                        suffixText = "年",
+                        onYearChange = { queryYear = it }
+                    )
                     Text(
                         text = selectedFull?.verse ?: selectedSummary.verseExcerpt,
                         fontSize = 12.5.sp,
@@ -1221,8 +1627,15 @@ private fun DimuJingPage(cal: CalendarSnapshot, modifier: Modifier) {
             OutlinedTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
-                placeholder = { Text("检索全部 60 甲子《地母经》（如：丙午、2027、甲子、桑麻）", fontSize = 12.5.sp) },
+                placeholder = { Text("搜任意年份或干支（如：2026、2032、丙午、桑麻）", fontSize = 12.5.sp) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+                trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                        IconButton(onClick = { searchText = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -1239,19 +1652,33 @@ private fun DimuJingPage(cal: CalendarSnapshot, modifier: Modifier) {
             Text("完整六十甲子《地母经》全收录（共 ${filtered60.size} / 60 年 · 卷四 p.241-257）", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
         }
 
-        items(filtered60, key = { it.index }) { item ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = IvorySurface,
-                border = BorderStroke(1.dp, SubtleBorder)
-            ) {
-                Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${item.index + 1}. ${item.ganZhi}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                        Text("对应公历：${item.sampleYears}", fontSize = 11.sp, color = MutedInk)
+        if (filtered60.isEmpty()) {
+            item {
+                EmptySearchState(
+                    query = searchText,
+                    hint = "可输入 1900–2100 任意年份（如 2032）或干支名（如 丙午、甲子）。",
+                    onClear = { searchText = "" }
+                )
+            }
+        } else {
+            items(filtered60, key = { it.index }) { item ->
+                val itemPlain = remember(item.index, item.verse) {
+                    DimuJingCatalog.buildPlainNoteFromVerse(item.ganZhi, item.verse)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = IvorySurface,
+                    border = BorderStroke(1.dp, SubtleBorder)
+                ) {
+                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${item.index + 1}. ${item.ganZhi}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
+                            Text("对应公历：${item.sampleYears}", fontSize = 11.sp, color = MutedInk)
+                        }
+                        Text(item.verse, fontSize = 12.sp, lineHeight = 18.sp, color = InkText)
+                        Text("💡 $itemPlain", fontSize = 11.sp, lineHeight = 16.sp, color = MutedInk)
                     }
-                    Text(item.verse, fontSize = 12.sp, lineHeight = 18.sp, color = InkText)
                 }
             }
         }

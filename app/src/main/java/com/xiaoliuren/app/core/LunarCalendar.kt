@@ -75,12 +75,18 @@ data class CalendarSnapshot(
     val civilLunarDate: LunarDate,
     val lunarDate: LunarDate,
     val shichen: ShichenInfo,
+    val yearGanZhi: GanZhi,
+    val monthGanZhi: GanZhi,
     val dayGanZhi: GanZhi,
+    val hourGanZhi: GanZhi,
     val monthBranchIndex: Int,
     val isLateZiHour: Boolean,
     val lateZiRule: LateZiRule,
     val lateZiNotice: String?
-)
+) {
+    val fourPillarsText: String
+        get() = "${yearGanZhi.text}年 · ${monthGanZhi.text}月 · ${dayGanZhi.text}日 · ${hourGanZhi.text}时"
+}
 
 object LunarCalendar {
 
@@ -156,9 +162,15 @@ object LunarCalendar {
         }
     }
 
-    private fun monthDays(year: Int, month: Int): Int {
-        return if ((LUNAR_INFO[year - 1900] and (0x10000 shr month)) != 0) 30 else 29
+    fun lunarMonthDays(year: Int, month: Int): Int {
+        val y = year.coerceIn(1900, 2100)
+        val m = month.coerceIn(1, 12)
+        return if ((LUNAR_INFO[y - 1900] and (0x10000 shr m)) != 0) 30 else 29
     }
+
+    fun isBigLunarMonth(year: Int, month: Int): Boolean = lunarMonthDays(year, month) == 30
+
+    private fun monthDays(year: Int, month: Int): Int = lunarMonthDays(year, month)
 
     private fun yearDays(year: Int): Int {
         var sum = 348
@@ -222,6 +234,44 @@ object LunarCalendar {
         )
     }
 
+    fun ganZhiFromStemBranch(stemIdx: Int, branchIdx: Int): GanZhi {
+        val s = ((stemIdx % 10) + 10) % 10
+        val b = ((branchIdx % 12) + 12) % 12
+        // Find unique index in 0..59 matching s and b (same parity)
+        val idx = (0 until 60).firstOrNull { it % 10 == s && it % 12 == b } ?: 0
+        return GanZhi(
+            index = idx,
+            stemIndex = s,
+            branchIndex = b,
+            stem = STEMS[s],
+            branch = BRANCHES[b],
+            naYin = NAYIN_30[idx / 2]
+        )
+    }
+
+    /** 卷三 p.155《年上起月》（五虎遁）：甲己之年丙作首，乙庚之岁戊为头，丙辛必定寻庚起，丁壬壬位顺行流，戊癸甲寅好追求 */
+    fun monthGanZhi(lunarYear: Int, lunarMonth: Int): GanZhi {
+        val yearStem = ((lunarYear - 4) % 10 + 10) % 10
+        val firstMonthStem = when (yearStem % 5) {
+            0 -> 2 // 甲己 -> 丙(2)
+            1 -> 4 // 乙庚 -> 戊(4)
+            2 -> 6 // 丙辛 -> 庚(6)
+            3 -> 8 // 丁壬 -> 壬(8)
+            else -> 0 // 戊癸 -> 甲(0)
+        }
+        val mStem = (firstMonthStem + (lunarMonth - 1)) % 10
+        val mBranch = (lunarMonth + 1) % 12 // 正月建寅(2)
+        return ganZhiFromStemBranch(mStem, mBranch)
+    }
+
+    /** 卷三 p.155《日上起时》（五鼠遁）：甲己还加甲，乙庚丙作初，丙辛从戊起，丁壬庚子居，戊癸何方发，壬子是真途 */
+    fun hourGanZhi(dayStemIndex: Int, shichenNumber: Int): GanZhi {
+        val ziStem = (dayStemIndex % 5) * 2 // 甲己->0(甲), 乙庚->2(丙), 丙辛->4(戊), 丁壬->6(庚), 戊癸->8(壬)
+        val hBranch = (shichenNumber - 1).coerceIn(0, 11)
+        val hStem = (ziStem + hBranch) % 10
+        return ganZhiFromStemBranch(hStem, hBranch)
+    }
+
     fun dayGanZhi(solarDate: LocalDate): GanZhi {
         val diff = ChronoUnit.DAYS.between(JIAZI_ANCHOR_DATE, solarDate)
         val idx = (((diff % 60) + 60) % 60).toInt()
@@ -237,11 +287,11 @@ object LunarCalendar {
         )
     }
 
-    private fun formatLunarDay(day: Int): String = when (day) {
+    fun formatLunarDay(day: Int): String = when (day.coerceIn(1, 30)) {
         10 -> "初十"
         20 -> "二十"
         30 -> "三十"
-        else -> "${DAY_PREFIX[day / 10]}${DAY_DIGITS[day % 10]}"
+        else -> "${DAY_PREFIX[day.coerceIn(1, 30) / 10]}${DAY_DIGITS[day.coerceIn(1, 30) % 10]}"
     }
 
     fun getShichen(hour24: Int): ShichenInfo {
@@ -282,7 +332,12 @@ object LunarCalendar {
         val civilLunar = toLunar(civilDate)
         val effectiveLunar = if (effectiveDate == civilDate) civilLunar else toLunar(effectiveDate)
         val shichen = getShichen(dateTime.hour)
+        val yStem = ((effectiveLunar.year - 4) % 10 + 10) % 10
+        val yBranch = ((effectiveLunar.year - 4) % 12 + 12) % 12
+        val yearGz = ganZhiFromStemBranch(yStem, yBranch)
+        val monthGz = monthGanZhi(effectiveLunar.year, effectiveLunar.month)
         val ganZhi = dayGanZhi(effectiveDate)
+        val hourGz = hourGanZhi(ganZhi.stemIndex, shichen.number)
         val monthBranchIndex = (effectiveLunar.month + 1) % 12
 
         val lateZiNotice = when {
@@ -309,7 +364,10 @@ object LunarCalendar {
             civilLunarDate = civilLunar,
             lunarDate = effectiveLunar,
             shichen = shichen,
+            yearGanZhi = yearGz,
+            monthGanZhi = monthGz,
             dayGanZhi = ganZhi,
+            hourGanZhi = hourGz,
             monthBranchIndex = monthBranchIndex,
             isLateZiHour = isLateZi,
             lateZiRule = lateZiRule,

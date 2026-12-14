@@ -85,8 +85,8 @@ object ZhouGongDreamCatalog {
         DreamEntry("饮食文书", "米 麦 稻谷 粮食 丰收 种田", "见麦稻五谷茂盛主得大财，割收田禾家已安，坐卧米麦大吉", "粮谷丰登象征衣食无忧、主业回报丰厚、家宅安宁。"),
 
         // 水火情绪
-        DreamEntry("水火情绪", "发大水 洪水 游泳 落水 喝水 河水", "水上行者主大吉，自在水中大吉利，江海涨漫大吉昌，饮水不休得大财", "水为财源！梦清澈大水、自在畅游或畅饮清水多主财旺运通；落水不出则提醒减压。"),
-        DreamEntry("水火情绪", "大火 着火 火灾 烧山 灯光 蜡烛", "火焰炎炎主发财，火烧山野大显达，灯烛光明大吉利，身在火中贵人扶", "梦熊熊明火与明亮灯烛皆主兴旺发财、贵人相助；若浓黑烟呛人则注意防疲劳上火。"),
+        DreamEntry("水火情绪", "水 发大水 洪水 游泳 落水 喝水 河水", "水上行者主大吉，自在水中大吉利，江海涨漫大吉昌，饮水不休得大财", "水为财源！梦清澈大水、自在畅游或畅饮清水多主财旺运通；落水不出则提醒减压。"),
+        DreamEntry("水火情绪", "火 大火 着火 火灾 烧山 灯光 蜡烛", "火焰炎炎主发财，火烧山野大显达，灯烛光明大吉利，身在火中贵人扶", "梦熊熊明火与明亮灯烛皆主兴旺发财、贵人相助；若浓黑烟呛人则注意防疲劳上火。"),
         DreamEntry("水火情绪", "小偷 盗贼 抓贼 偷东西", "与贼同行大吉利，己身做贼所求得；强贼入宅提醒防疏漏", "有趣的是古解认为梦自己找物或与贼同行反主达成所愿，但梦家里遭窃提醒锁好门窗与账目。"),
         DreamEntry("水火情绪", "哭泣 大哭 笑 唱歌 听音乐", "与人哭泣有庆贺，放声大哭欢乐生，吹笛打鼓有吉庆", "「梦哭反喜」：梦中痛快哭一场往往释放了压力，现实易迎轻松喜事。"),
         DreamEntry("水火情绪", "神仙 佛 菩萨 寺庙 烧香 鬼", "诸佛菩萨大吉利，烧香礼拜皆大吉，与鬼斗者主延寿，被鬼神打反主得助", "梦神佛礼拜主心安福厚；即便梦与鬼怪搏斗，古解也主阳气胜、延寿解厄，无需害怕。"),
@@ -110,15 +110,22 @@ object ZhouGongDreamCatalog {
     )
 
     fun search(query: String, category: String = "全部"): List<DreamEntry> {
+        val pool = if (category == "全部") ENTRIES else ENTRIES.filter { it.category == category }
         val q = query.trim()
-        return ENTRIES.filter { entry ->
-            val catOk = category == "全部" || entry.category == category
-            val queryOk = q.isEmpty() ||
-                entry.keywords.contains(q, ignoreCase = true) ||
-                entry.original.contains(q, ignoreCase = true) ||
-                entry.plainNote.contains(q, ignoreCase = true) ||
-                entry.category.contains(q, ignoreCase = true)
-            catOk && queryOk
+        if (q.isEmpty()) return pool
+
+        return pool.mapNotNull { entry ->
+            val score = SmartChineseSearch.scoreRecord(
+                rawQuery = q,
+                keywords = entry.keywords.split(" "),
+                originalText = entry.original,
+                plainNote = entry.plainNote,
+                categoryTag = entry.category,
+                isDreamQuery = true
+            )
+            if (score > 0) entry to score else null
         }
+            .sortedByDescending { it.second }
+            .map { it.first }
     }
 }

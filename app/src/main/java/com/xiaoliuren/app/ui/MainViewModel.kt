@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xiaoliuren.app.ai.GlmChatTurn
 import com.xiaoliuren.app.ai.GlmSettings
+import com.xiaoliuren.app.ai.HistoryRepository
+import com.xiaoliuren.app.ai.PersistedChatMessage
+import com.xiaoliuren.app.ai.SavedDivinationRecord
 import com.xiaoliuren.app.ai.SettingsRepository
 import com.xiaoliuren.app.ai.ZhipuGlmClient
 import com.xiaoliuren.app.core.CalendarSnapshot
@@ -13,12 +16,18 @@ import com.xiaoliuren.app.core.LunarCalendar
 import com.xiaoliuren.app.core.XiaoLiuRenCalculator
 import com.xiaoliuren.app.core.XiaoLiuRenResult
 import com.xiaoliuren.app.core.YuXiaJiAssetRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 enum class AppTab(val label: String) {
@@ -33,6 +42,8 @@ data class ChatMessage(
     val text: String,
     val thinkingProcess: String = "",
     val divinationResult: XiaoLiuRenResult? = null,
+    val refGuaLu: String = "",
+    val refDateText: String = "",
     val toolLogs: List<String> = emptyList(),
     val isError: Boolean = false
 )
@@ -42,13 +53,20 @@ data class MainUiState(
     val boardDayOffset: Int = 0,
     val boardResult: XiaoLiuRenResult,
     val messages: List<ChatMessage> = emptyList(),
+    val savedDivinations: List<SavedDivinationRecord> = emptyList(),
     val currentCalendar: CalendarSnapshot,
     val settings: GlmSettings,
     val isLoading: Boolean = false,
     val thinkingStatusText: String = "",
+    val streamingThinking: String = "",
+    val streamingContent: String = "",
     val showSettingsDialog: Boolean = false,
+    val settingsInitialTab: Int = 0,
     val showToolboxSheet: Boolean = false,
     val activeToolboxModule: ToolboxModule? = null,
+    val recentToolboxModules: List<ToolboxModule> = emptyList(),
+    val profilePromptDismissed: Boolean = false,
+    val assetsReady: Boolean = false,
     val connectionTestStatus: String? = null,
     val isTestingConnection: Boolean = false
 )
@@ -56,32 +74,88 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsRepo = SettingsRepository(application)
+    private val historyRepo = HistoryRepository(application)
     private val glmClient = ZhipuGlmClient()
+    private var activeChatJob: Job? = null
 
     private val _uiState: MutableStateFlow<MainUiState>
 
     init {
-        YuXiaJiAssetRepository.init(application)
         val initialSettings = settingsRepo.load()
         val initialResult = computeBoard(0, initialSettings.lateZiRule)
+        val recentMods = settingsRepo.loadRecentModules()
+            .mapNotNull { name -> ToolboxModule.entries.firstOrNull { it.name == name } }
+        val welcomeList = listOf(
+            ChatMessage(
+                isUser = false,
+                text = "你好！我已完整接入本地《绘图全本玉匣记》四卷257页全本知识库、55道原图符箓、957条《周公解梦》、全60甲子《地母经》及小六壬排盘引擎（当前模型 ${initialSettings.model} · 支持真流式输出与对话自动保存）。\n直接问我任何排盘、报数起卦、挑吉日、解梦、风水、配婚或古籍条文问题，我会先翻原典计算再为你白话精讲。"
+            )
+        )
         _uiState = MutableStateFlow(
             MainUiState(
                 selectedTab = AppTab.DAILY_BOARD,
                 boardDayOffset = 0,
                 boardResult = initialResult,
+                messages = welcomeList,
+                savedDivinations = emptyList(),
                 currentCalendar = initialResult.snapshot,
                 settings = initialSettings,
-                messages = listOf(
-                    ChatMessage(
-                        isUser = false,
-                        text = "你好！我已完整接入本地《绘图全本玉匣记》四卷257页全本知识库、55道原图符箓、958条《周公解梦》、全60甲子《地母经》及小六壬排盘引擎（当前模型 ${initialSettings.model}）。\n直接问我任何排盘、挑吉日、解梦、风水、配婚或古籍条文问题，我会先翻原典计算再为你白话精讲。"
-                    )
-                )
+                recentToolboxModules = recentMods,
+                profilePromptDismissed = settingsRepo.isProfilePromptDismissed()
             )
         )
+
+        // Preload bundled JSON knowledge corpus & persisted history asynchronously off the main thread
+        viewModelScope.launch(Dispatchers.IO) {
+            YuXiaJiAssetRepository.init(application)
+            val restoredChat = historyRepo.loadChatMessages().map { p ->
+                ChatMessage(
+                    id = p.id,
+                    isUser = p.isUser,
+                    text = p.text,
+                    thinkingProcess = p.thinkingProcess,
+                    refGuaLu = p.refGuaLu,
+                    refDateText = p.refDateText,
+                    toolLogs = p.toolLogs,
+                    isError = p.isError
+                )
+            }
+            val savedDivs = historyRepo.loadDivinations()
+            _uiState.update { state ->
+                val refreshedBoard = computeBoard(state.boardDayOffset, state.settings.lateZiRule)
+                state.copy(
+                    boardResult = refreshedBoard,
+                    messages = if (restoredChat.isNotEmpty() && state.messages.size <= 1) restoredChat else state.messages,
+                    savedDivinations = if (state.savedDivinations.isEmpty()) savedDivs else state.savedDivinations,
+                    assetsReady = true
+                )
+            }
+        }
     }
 
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private fun persistMessagesAsync(list: List<ChatMessage>) {
+        val snapshotList = list.map { m ->
+            PersistedChatMessage(
+                id = m.id,
+                isUser = m.isUser,
+                text = m.text,
+                thinkingProcess = m.thinkingProcess,
+                toolLogs = m.toolLogs,
+                isError = m.isError,
+                refGuaLu = m.refGuaLu.ifBlank { m.divinationResult?.guaLuText.orEmpty() },
+                refDateText = m.refDateText.ifBlank {
+                    m.divinationResult?.let { r ->
+                        "${r.snapshot.effectiveSolarDateText} ${r.snapshot.lunarDate.shortText}（${r.snapshot.dayGanZhi.text}日）"
+                    }.orEmpty()
+                }
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.saveChatMessages(snapshotList)
+        }
+    }
 
     private fun computeBoard(dayOffset: Int, lateZiRule: LateZiRule): XiaoLiuRenResult {
         val now = LocalDateTime.now()
@@ -90,7 +164,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             val baseEffective = LunarCalendar.snapshot(now, lateZiRule).effectiveDate
             val targetDate = baseEffective.plusDays(dayOffset.toLong())
-            // Non-today view defaults to noon for clean whole-day inspection without late-Zi shift
             val dt = targetDate.atTime(12, 0, 0)
             XiaoLiuRenCalculator.calculate(dt, LateZiRule.MODERN_00, highlightCurrentShichen = false)
         }
@@ -109,11 +182,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openToolboxModule(module: ToolboxModule) {
-        _uiState.update { it.copy(showToolboxSheet = false, activeToolboxModule = module) }
+        val nextRecent = settingsRepo.recordRecentModule(module.name)
+            .mapNotNull { name -> ToolboxModule.entries.firstOrNull { it.name == name } }
+        _uiState.update {
+            it.copy(
+                showToolboxSheet = false,
+                activeToolboxModule = module,
+                recentToolboxModules = nextRecent
+            )
+        }
     }
 
     fun closeToolboxModule() {
         _uiState.update { it.copy(activeToolboxModule = null) }
+    }
+
+    fun dismissProfilePrompt() {
+        settingsRepo.dismissProfilePrompt()
+        _uiState.update { it.copy(profilePromptDismissed = true) }
     }
 
     fun askAiFromToolbox(prompt: String) {
@@ -135,6 +221,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 boardDayOffset = nextOffset,
                 boardResult = nextResult
             )
+        }
+    }
+
+    fun jumpToBoardDate(targetDate: LocalDate) {
+        _uiState.update { state ->
+            val baseEffective = LunarCalendar.snapshot(LocalDateTime.now(), state.settings.lateZiRule).effectiveDate
+            val nextOffset = ChronoUnit.DAYS.between(baseEffective, targetDate).toInt()
+            val nextResult = computeBoard(nextOffset, state.settings.lateZiRule)
+            state.copy(
+                boardDayOffset = nextOffset,
+                boardResult = nextResult
+            )
+        }
+    }
+
+    fun jumpToDateAndShowBoard(targetDate: LocalDate) {
+        _uiState.update { state ->
+            val baseEffective = LunarCalendar.snapshot(LocalDateTime.now(), state.settings.lateZiRule).effectiveDate
+            val nextOffset = ChronoUnit.DAYS.between(baseEffective, targetDate).toInt()
+            val nextResult = computeBoard(nextOffset, state.settings.lateZiRule)
+            state.copy(
+                activeToolboxModule = null,
+                showToolboxSheet = false,
+                selectedTab = AppTab.DAILY_BOARD,
+                boardDayOffset = nextOffset,
+                boardResult = nextResult
+            )
+        }
+    }
+
+    fun saveDivinationRecord(
+        methodLabel: String,
+        question: String,
+        result: XiaoLiuRenResult
+    ) {
+        val nowSnap = LunarCalendar.snapshot(LocalDateTime.now(), _uiState.value.settings.lateZiRule)
+        val rec = SavedDivinationRecord(
+            createdAtText = "${nowSnap.solarDateText} ${nowSnap.solarTimeText.take(5)} · ${nowSnap.lunarDate.shortText}",
+            methodLabel = methodLabel,
+            question = question.trim(),
+            guaLu = result.guaLuText,
+            verdict = result.verdict,
+            directionHint = result.directionHint,
+            responseSummary = result.responseDates.joinToString(" / ") { "+${it.offsetDays}天(${it.solarDateText.substring(5)})" }
+        )
+        val nextList = (listOf(rec) + _uiState.value.savedDivinations).take(200)
+        _uiState.update { it.copy(savedDivinations = nextList) }
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.saveDivinations(nextList)
+        }
+    }
+
+    fun updateDivinationVerification(id: String, status: String, note: String) {
+        val nextList = _uiState.value.savedDivinations.map {
+            if (it.id == id) it.copy(verificationStatus = status, userNote = note) else it
+        }
+        _uiState.update { it.copy(savedDivinations = nextList) }
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.saveDivinations(nextList)
+        }
+    }
+
+    fun deleteDivinationRecord(id: String) {
+        val nextList = _uiState.value.savedDivinations.filterNot { it.id == id }
+        _uiState.update { it.copy(savedDivinations = nextList) }
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.saveDivinations(nextList)
         }
     }
 
@@ -160,8 +313,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openSettings() {
-        _uiState.update { it.copy(showSettingsDialog = true, connectionTestStatus = null) }
+    fun openSettings(initialTab: Int = 0) {
+        _uiState.update {
+            it.copy(
+                showSettingsDialog = true,
+                settingsInitialTab = initialTab.coerceIn(0, 1),
+                connectionTestStatus = null
+            )
+        }
     }
 
     fun closeSettings() {
@@ -211,10 +370,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         )
         _uiState.update { state ->
+            val updatedMsgs = state.messages + userMsg + assistantMsg
+            persistMessagesAsync(updatedMsgs)
             state.copy(
                 currentCalendar = snap,
                 boardResult = if (state.boardDayOffset == 0) result else state.boardResult,
-                messages = state.messages + userMsg + assistantMsg
+                messages = updatedMsgs
+            )
+        }
+    }
+
+    fun cancelStreaming() {
+        activeChatJob?.cancel()
+        activeChatJob = null
+        _uiState.update { state ->
+            if (!state.isLoading) return@update state
+            val partial = state.streamingContent.trim()
+            val updatedMsgs = if (partial.isNotEmpty()) {
+                state.messages + ChatMessage(
+                    isUser = false,
+                    text = "$partial\n\n*（已手动停止生成）*",
+                    thinkingProcess = state.streamingThinking
+                )
+            } else {
+                state.messages + ChatMessage(
+                    isUser = false,
+                    text = "已手动停止本次思考生成。你可以继续提问或换个问法。"
+                )
+            }
+            persistMessagesAsync(updatedMsgs)
+            state.copy(
+                isLoading = false,
+                thinkingStatusText = "",
+                streamingThinking = "",
+                streamingContent = "",
+                messages = updatedMsgs
             )
         }
     }
@@ -232,17 +422,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val snap = localResult.snapshot
             val fallbackMsg = ChatMessage(
                 isUser = false,
-                text = "检测到尚未配置智谱 GLM API Key，已为你调用本地小六壬与《玉匣记》引擎排好今日全天 12 时辰盘（见上方卡片）。\n点击右上角「设置」填入智谱 API Key（默认 ${currentSettings.model}）即可开启 AI 场景问答。",
+                text = "检测到尚未配置智谱 GLM API Key，已为你调用本地小六壬与《玉匣记》引擎排好今日全天 12 时辰盘。\n点击右上角「设置 → AI 接口配置」填入智谱 API Key（默认 ${currentSettings.model}）即可开启流式 AI 场景问答。",
                 divinationResult = localResult,
+                refGuaLu = localResult.guaLuText,
+                refDateText = "${snap.effectiveSolarDateText} ${snap.lunarDate.shortText}（${snap.dayGanZhi.text}日）",
                 toolLogs = listOf(
                     "本地日历：${snap.effectiveSolarDateText} ${snap.effectiveWeekdayText} · ${snap.lunarDate.shortText}（${snap.dayGanZhi.text}日）${snap.shichen.name}",
                     "本地排盘：${localResult.guaLuText}"
                 )
             )
             _uiState.update { state ->
+                val updatedMsgs = state.messages + userMessage + fallbackMsg
+                persistMessagesAsync(updatedMsgs)
                 state.copy(
                     currentCalendar = snap,
-                    messages = state.messages + userMessage + fallbackMsg
+                    messages = updatedMsgs
                 )
             }
             return
@@ -253,21 +447,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         _uiState.update { state ->
+            val updatedMsgs = state.messages + userMessage
+            persistMessagesAsync(updatedMsgs)
             state.copy(
-                messages = state.messages + userMessage,
+                messages = updatedMsgs,
                 isLoading = true,
-                thinkingStatusText = "正在连接智谱 ${currentSettings.model} 思考中..."
+                thinkingStatusText = "正在连接智谱 ${currentSettings.model} 流式思考中...",
+                streamingThinking = "",
+                streamingContent = ""
             )
         }
 
-        viewModelScope.launch {
+        activeChatJob = viewModelScope.launch {
             try {
+                // Ensure asset corpus is initialized before any AI tool runs
+                withContext(Dispatchers.IO) { YuXiaJiAssetRepository.init(getApplication()) }
                 val response = glmClient.chatWithTools(
                     settings = currentSettings,
                     history = historyBefore,
                     userMessage = text,
                     onStatusUpdate = { status ->
                         _uiState.update { it.copy(thinkingStatusText = status) }
+                    },
+                    onThinkingUpdate = { liveThinking ->
+                        _uiState.update { it.copy(streamingThinking = liveThinking) }
+                    },
+                    onContentUpdate = { liveContent ->
+                        _uiState.update { it.copy(streamingContent = liveContent) }
                     }
                 )
                 val botMessage = ChatMessage(
@@ -275,16 +481,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     text = response.replyText,
                     thinkingProcess = response.thinkingProcess,
                     divinationResult = response.xiaoLiuRenResult,
+                    refGuaLu = response.xiaoLiuRenResult?.guaLuText.orEmpty(),
+                    refDateText = response.xiaoLiuRenResult?.let { r ->
+                        "${r.snapshot.effectiveSolarDateText} ${r.snapshot.lunarDate.shortText}（${r.snapshot.dayGanZhi.text}日）"
+                    }.orEmpty(),
                     toolLogs = response.toolLogs
                 )
                 _uiState.update { state ->
+                    val updatedMsgs = state.messages + botMessage
+                    persistMessagesAsync(updatedMsgs)
                     state.copy(
                         isLoading = false,
                         thinkingStatusText = "",
+                        streamingThinking = "",
+                        streamingContent = "",
                         currentCalendar = LunarCalendar.snapshot(LocalDateTime.now(), currentSettings.lateZiRule),
-                        messages = state.messages + botMessage
+                        messages = updatedMsgs
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 val errMessage = ChatMessage(
                     isUser = false,
@@ -292,25 +508,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isError = true
                 )
                 _uiState.update { state ->
+                    val updatedMsgs = state.messages + errMessage
+                    persistMessagesAsync(updatedMsgs)
                     state.copy(
                         isLoading = false,
                         thinkingStatusText = "",
-                        messages = state.messages + errMessage
+                        streamingThinking = "",
+                        streamingContent = "",
+                        messages = updatedMsgs
                     )
                 }
+            } finally {
+                activeChatJob = null
             }
         }
     }
 
     fun clearChat() {
+        activeChatJob?.cancel()
+        activeChatJob = null
         val model = _uiState.value.settings.model
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.clearChatMessages()
+        }
         _uiState.update { state ->
             state.copy(
+                isLoading = false,
+                thinkingStatusText = "",
+                streamingThinking = "",
+                streamingContent = "",
                 currentCalendar = LunarCalendar.snapshot(LocalDateTime.now(), state.settings.lateZiRule),
                 messages = listOf(
                     ChatMessage(
                         isUser = false,
-                        text = "对话已清空（当前模型 $model）。你可以问我具体事项，或对我说「今天帮我算一下」。"
+                        text = "对话已清空（当前模型 $model · 对话将自动保存在本地）。你可以问我具体事项，或对我说「今天帮我算一下」。"
                     )
                 )
             )

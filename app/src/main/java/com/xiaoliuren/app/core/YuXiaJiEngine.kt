@@ -32,11 +32,18 @@ data class HuangDaoHourInfo(
     val isAuspicious: Boolean // 青龙、明堂、金匮、天德、玉堂、司命=吉时
 )
 
+data class JinFuNineStarInfo(
+    val name: String,         // 煞贡/直星/人专/妖星/惑星/禾刀/卜木/角己/立早
+    val isAuspicious: Boolean,
+    val summary: String       // 卷一 p.76-78《金符经·九星值日吉凶》
+)
+
 data class YuXiaJiDailyInfo(
     val dayGanZhi: GanZhi,
     val directions: GodDirections,
     val jianChu: JianChuInfo,
     val mansion: MansionInfo,
+    val jinFuStar: JinFuNineStarInfo,
     val pengZuGan: String,
     val pengZuZhi: String,
     val pengZuPlainFull: String,
@@ -335,6 +342,24 @@ object YuXiaJiEngine {
         arrayOf("昴日鸡", "张月鹿", "尾火虎", "壁水貐", "井木犴", "亢金龙", "女土蝠")
     )
 
+    fun mansionByName(name: String): MansionInfo = MANSIONS[name] ?: MANSIONS.values.first()
+
+    fun allMansionsInBookOrder(): List<MansionInfo> =
+        YuXiaJiAssetRepository.allMansionNamesInBookOrder().map { mansionByName(it) }
+
+    fun pengZuForStemAndBranch(stemIndex: Int, branchIndex: Int): Pair<String, String> =
+        "${PENGZU_STEMS[stemIndex]}；${PENGZU_BRANCHES[branchIndex]}" to
+            "${PENGZU_STEMS_PLAIN[stemIndex]}；${PENGZU_BRANCHES_PLAIN[branchIndex]}。"
+
+    fun clashInfoPublic(branchIndex: Int): String = clashInfo(branchIndex)
+    fun dayNoblePublic(stemIndex: Int): String = dayNoble(stemIndex)
+    fun nightNoblePublic(stemIndex: Int): String = nightNoble(stemIndex)
+    fun joyGodMoodPublic(stemIndex: Int): String = joyGodMood(stemIndex)
+    fun heShenDirectionPublic(ganZhiIdx: Int): String = heShenDirection(ganZhiIdx)
+    fun isShiEDaBai(gz: String): Boolean = gz in SHI_E_DA_BAI
+    fun isTianEn(gz: String): Boolean = gz in TIAN_EN
+    fun isTanBingTaboo(gz: String): Boolean = gz in TAN_BING_TABOO
+
     fun mansion(dayBranchIndex: Int, dayOfWeek: DayOfWeek): MansionInfo {
         val row = ((dayBranchIndex % 4) + 4) % 4
         val col = if (dayOfWeek == DayOfWeek.SUNDAY) 0 else dayOfWeek.value // Sun=0, Mon=1..Sat=6
@@ -488,6 +513,82 @@ object YuXiaJiEngine {
     private val WANG_WANG_DAYS = arrayOf(7, 14, 21, 8, 16, 24, 9, 18, 27, 10, 20, 30)
     private val FOUR_UNLUCKY_DAYS = setOf(4, 7, 16, 19, 28)
 
+    // 卷一 p.76-78《金符经·起九星歌诀 & 九星值日吉凶》
+    private val JINFU_NINE_STARS = listOf(
+        JinFuNineStarInfo("妖星", false, "金符九星偏凶：忌贸然开工或草率决策，守静稳妥为上"),
+        JinFuNineStarInfo("惑星", false, "金符九星偏滞：易生疑惑拖延，重要协议多核对细节"),
+        JinFuNineStarInfo("禾刀", false, "金符九星防损：慎防大额冲动开销与急躁争执"),
+        JinFuNineStarInfo("煞贡", true, "金符第一大吉星：煞贡一星为大吉，百事顺遂、利推进要务"),
+        JinFuNineStarInfo("直星", true, "金符吉星：直星行事可人心，利洽谈、汇报与日常落地"),
+        JinFuNineStarInfo("卜木", false, "金符凶星：卜木角己为凶恶，重大动土或大变动宜改日"),
+        JinFuNineStarInfo("角己", false, "金符凶星：诸事保守低调，远离口舌与高风险博弈"),
+        JinFuNineStarInfo("人专", true, "金符吉星：人专诸事并清宁，利居家安顿、学习和合"),
+        JinFuNineStarInfo("立早", false, "金符偏慎：宜早做预案、防临时变故，不打无准备之仗")
+    )
+
+    fun jinFuNineStar(lunarMonth: Int, dayGanZhiIndex: Int): JinFuNineStarInfo {
+        val monthOffset = when (lunarMonth) {
+            1, 4, 7, 10 -> 0 // 四孟甲子起妖星(0)
+            2, 5, 8, 11 -> 1 // 四仲甲子起惑星(1)
+            else -> 2        // 四季甲子起禾刀(2)
+        }
+        return JINFU_NINE_STARS[(dayGanZhiIndex + monthOffset) % 9]
+    }
+
+    // 卷二 p.91-93 更多精确神煞
+    private val TIAN_ZEI = arrayOf("辰", "酉", "寅", "未", "子", "巳", "戌", "卯", "申", "丑", "午", "亥")
+
+    private fun isXiaoHongSha(m: Int, branch: String): Boolean = when {
+        m in listOf(1, 4, 7, 10) -> branch == "巳"
+        m in listOf(2, 5, 8, 11) -> branch == "酉"
+        else -> branch == "丑"
+    }
+
+    private fun isHuangSha(m: Int, branch: String): Boolean = when {
+        m in listOf(1, 4, 7, 10) -> branch == "午"
+        m in listOf(2, 5, 8, 11) -> branch == "寅"
+        else -> branch == "子"
+    }
+
+    private fun isSiZhengFei(m: Int, gzText: String): Boolean = when (m) {
+        in 1..3 -> gzText in setOf("庚申", "辛酉")
+        in 4..6 -> gzText in setOf("壬子", "癸亥")
+        in 7..9 -> gzText in setOf("甲寅", "乙卯")
+        else -> gzText in setOf("丙午", "丁巳")
+    }
+
+    private fun isXiaoKongWang(m: Int, d: Int): Boolean {
+        val start = when ((m - 1) % 6) {
+            0 -> 2; 1 -> 1; 2 -> 8; 3 -> 7; 4 -> 6; else -> 5
+        }
+        return d >= start && (d - start) % 8 == 0
+    }
+
+    private fun siLiSiJueLabel(solarDate: java.time.LocalDate): String? {
+        val tomorrow = solarDate.plusDays(1)
+        val md = java.time.MonthDay.from(tomorrow)
+        val siJue = setOf(
+            java.time.MonthDay.of(2, 4), java.time.MonthDay.of(5, 5),
+            java.time.MonthDay.of(8, 7), java.time.MonthDay.of(11, 7)
+        )
+        val siLi = setOf(
+            java.time.MonthDay.of(3, 20), java.time.MonthDay.of(6, 21),
+            java.time.MonthDay.of(9, 23), java.time.MonthDay.of(12, 21)
+        )
+        return when (md) {
+            in siJue -> "四绝日（立春/立夏/立秋/立冬前一日，卷二提示忌出行/迁居/嫁娶）"
+            in siLi -> "四离日（两分两至前一日，卷二提示节气交接气场变动，大事宜缓）"
+            else -> null
+        }
+    }
+
+    private fun isMuCang(m: Int, branch: String): Boolean = when (m) {
+        in 1..3 -> branch in setOf("亥", "子")
+        in 4..6 -> branch in setOf("寅", "卯")
+        in 7..9 -> branch in setOf("辰", "戌", "丑", "未")
+        else -> branch in setOf("申", "酉")
+    }
+
     private fun isDaHongSha(m: Int, branch: String): Boolean = when {
         m in listOf(1, 4, 7, 10) -> branch in setOf("戌", "子")
         m in listOf(2, 5, 8, 11) -> branch in setOf("辰", "巳")
@@ -524,6 +625,7 @@ object YuXiaJiEngine {
             (m in 7..9 && gz.stem in setOf("庚", "辛")) ||
             (m in 10..12 && gz.stem in setOf("壬", "癸"))
         if (isTianGui) auspicious.add("天贵日（贵人照临、百事吉）")
+        if (isMuCang(m, gz.branch)) auspicious.add("母仓吉日（宜纳财、婚姻、修仓）")
         val isTianShe = (m in 1..3 && gz.text == "戊寅") ||
             (m in 4..6 && gz.text == "甲午") ||
             (m in 7..9 && gz.text == "戊申") ||
@@ -531,6 +633,7 @@ object YuXiaJiEngine {
         if (isTianShe) auspicious.add("天赦日（百事大吉、宜祈福化厄）")
 
         val warnings = mutableListOf<String>()
+        siLiSiJueLabel(snapshot.effectiveDate)?.let { warnings.add(it) }
         if ((m to d) in YANG_GONG_DAYS) {
             warnings.add("杨公忌日（百事忌，举动须防多损失，宜静守）")
         }
@@ -543,8 +646,23 @@ object YuXiaJiEngine {
         if (isDaKongWang(m, d)) {
             warnings.add("大空亡日（卷二提示忌经商大额出入财物）")
         }
+        if (isXiaoKongWang(m, d)) {
+            warnings.add("小空亡日（卷二提示上官入宅宜谨慎）")
+        }
         if (isDaHongSha(m, gz.branch)) {
             warnings.add("大红砂日（忌动土起造与仓促嫁娶）")
+        }
+        if (isXiaoHongSha(m, gz.branch)) {
+            warnings.add("小红砂日（卷二歌诀提示忌出行嫁娶起造）")
+        }
+        if (isHuangSha(m, gz.branch)) {
+            warnings.add("黄砂日（卷二提示远行需多加留心）")
+        }
+        if (isSiZhengFei(m, gz.text)) {
+            warnings.add("四正废日（${gz.text}日，卷二提示百事多阻宜守静）")
+        }
+        if (gz.branch == TIAN_ZEI[mIdx]) {
+            warnings.add("天贼日（卷二提示谨防财物遗失与合同漏洞）")
         }
         if (d == WANG_WANG_DAYS[mIdx]) {
             warnings.add("往亡日（忌长途远行与贸然赴任）")
@@ -560,7 +678,12 @@ object YuXiaJiEngine {
         }
 
         val feasts = mutableListOf<String>()
-        TRADITIONAL_FEASTS[m to d]?.let { feasts.add("传统神诞节俗：$it") }
+        val repoDeities = YuXiaJiAssetRepository.deitiesForLunarDate(m, d)
+        if (repoDeities.isNotEmpty()) {
+            feasts.add("传统神诞：${repoDeities.joinToString("；") { it.title }}")
+        } else {
+            TRADITIONAL_FEASTS[m to d]?.let { feasts.add("传统神诞节俗：$it") }
+        }
         if (d in TEN_ZHAI_DAYS) {
             feasts.add("准提十斋日（卷一：宜清心素食、少烦躁）")
         }
@@ -568,6 +691,7 @@ object YuXiaJiEngine {
         val jc = jianChu(snapshot.monthBranchIndex, gz.branchIndex)
         val dirs = godDirections(gz.stemIndex)
         val man = mansion(gz.branchIndex, snapshot.effectiveDate.dayOfWeek)
+        val jfStar = jinFuNineStar(m, gz.index)
         val pengZuPlainFull = "${PENGZU_STEMS_PLAIN[gz.stemIndex]}；${PENGZU_BRANCHES_PLAIN[gz.branchIndex]}；${jc.pengZuPlain}。"
 
         return YuXiaJiDailyInfo(
@@ -575,6 +699,7 @@ object YuXiaJiEngine {
             directions = dirs,
             jianChu = jc,
             mansion = man,
+            jinFuStar = jfStar,
             pengZuGan = PENGZU_STEMS[gz.stemIndex],
             pengZuZhi = PENGZU_BRANCHES[gz.branchIndex],
             pengZuPlainFull = pengZuPlainFull,

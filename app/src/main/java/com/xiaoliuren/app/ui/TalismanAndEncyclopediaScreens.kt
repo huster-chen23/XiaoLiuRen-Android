@@ -1,5 +1,9 @@
 package com.xiaoliuren.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,17 +18,24 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
@@ -34,6 +45,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -41,7 +53,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,16 +65,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.xiaoliuren.app.core.AuthenticTalisman
 import com.xiaoliuren.app.core.BookChapter
 import com.xiaoliuren.app.core.CalendarSnapshot
 import com.xiaoliuren.app.core.ClassicBookDiagram
+import com.xiaoliuren.app.core.SmartChineseSearch
 import com.xiaoliuren.app.core.YuXiaJiAssetRepository
-import com.xiaoliuren.app.ui.theme.CrimsonBg
+import com.xiaoliuren.app.ui.theme.ArtPaperBg
 import com.xiaoliuren.app.ui.theme.GoldAccent
 import com.xiaoliuren.app.ui.theme.GoldBg
 import com.xiaoliuren.app.ui.theme.InkText
@@ -67,6 +89,7 @@ import com.xiaoliuren.app.ui.theme.IvorySurface
 import com.xiaoliuren.app.ui.theme.JadeBg
 import com.xiaoliuren.app.ui.theme.JadeGood
 import com.xiaoliuren.app.ui.theme.MutedInk
+import com.xiaoliuren.app.ui.theme.PaperBackground
 import com.xiaoliuren.app.ui.theme.SubtleBorder
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
 
@@ -93,10 +116,7 @@ fun AuthenticTalismansPage(
         YuXiaJiAssetRepository.todayDreamTalisman(cal.dayGanZhi.branch)
     }
     val filtered = remember(selectedGroup, searchQuery) {
-        val q = searchQuery.trim()
-        YuXiaJiAssetRepository.talismansByGroup(selectedGroup).filter { t ->
-            q.isEmpty() || t.name.contains(q) || t.originalText.contains(q) || t.culturalNote.contains(q)
-        }
+        YuXiaJiAssetRepository.searchTalismans(searchQuery, selectedGroup)
     }
 
     if (zoomTalisman != null) {
@@ -132,7 +152,7 @@ fun AuthenticTalismansPage(
                             .fillMaxWidth()
                             .height(230.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF9F4E8))
+                            .background(ArtPaperBg)
                             .clickable {
                                 zoomTalisman = t
                             },
@@ -217,8 +237,15 @@ fun AuthenticTalismansPage(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("搜索全书 55 道原图符箓（如：初六、恶梦、灶、床、出行）", fontSize = 12.5.sp) },
+            placeholder = { Text("搜 55 道原图符箓（如：6、初六、噩梦、灶、床、出行）", fontSize = 12.5.sp) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(22.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -305,21 +332,35 @@ fun AuthenticTalismansPage(
             }
 
             // 2-column authentic image gallery
-            val rows = filtered.chunked(2)
-            items(rows) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { item ->
-                        AuthenticTalismanGridCard(
-                            item = item,
-                            onClick = { selectedTalisman = item },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
+            if (filtered.isEmpty()) {
+                item {
+                    EmptySearchState(
+                        query = searchQuery,
+                        hint = "试试搜「6」「初六」「噩梦」「镇宅」「灶」「床」「出行」。",
+                        onClear = {
+                            searchQuery = ""
+                            selectedGroup = "全部"
+                        },
+                        onAskAi = { onAskAi("请讲解《玉匣记》里和「${searchQuery.trim()}」相关的传统符箓文献。") }
+                    )
+                }
+            } else {
+                val rows = filtered.chunked(2)
+                items(rows) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { item ->
+                            AuthenticTalismanGridCard(
+                                item = item,
+                                onClick = { selectedTalisman = item },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -346,7 +387,7 @@ private fun AuthenticTalismanGridCard(
                     .fillMaxWidth()
                     .aspectRatio(0.82f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF9F4E8)),
+                    .background(ArtPaperBg),
                 contentAlignment = Alignment.Center
             ) {
                 AssetBitmapImage(
@@ -380,19 +421,23 @@ private fun AuthenticTalismanGridCard(
 }
 
 /**
- * Complete 4-Volume, 257-Page 《玉匣记》 Full-Book Encyclopedia Reader, Search Engine & Classic Original Diagrams Gallery.
+ * Complete 4-Volume, 257-Page 《玉匣记》 Full-Book Encyclopedia with Full-Screen Reader,
+ * Search Keyword Highlighting, Font Size Switcher, Copy, Prev/Next Chapter, and Classic Diagrams.
  */
 @Composable
 fun FullBookEncyclopediaPage(
     onAskAi: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var mode by remember { mutableStateOf(0) } // 0 = 全文检索阅读, 1 = 原书经典图谱
+    val context = LocalContext.current
+    var mode by remember { mutableIntStateOf(0) } // 0 = 全文检索阅读, 1 = 原书经典图谱
     var query by remember { mutableStateOf("") }
     var selectedVolume by remember { mutableStateOf("全部") }
     var readingChapter by remember { mutableStateOf<BookChapter?>(null) }
     var viewingDiagram by remember { mutableStateOf<ClassicBookDiagram?>(null) }
+    var readerFontSize by remember { mutableFloatStateOf(15f) } // 13f / 15f / 18f
 
+    val allChapters = remember { YuXiaJiAssetRepository.allChapters() }
     val volumes = remember { YuXiaJiAssetRepository.volumes() }
     val hits = remember(query, selectedVolume) {
         YuXiaJiAssetRepository.searchFullBook(query, selectedVolume, limit = 150)
@@ -410,44 +455,35 @@ fun FullBookEncyclopediaPage(
 
     if (readingChapter != null) {
         val ch = readingChapter!!
-        AlertDialog(
-            onDismissRequest = { readingChapter = null },
-            title = {
-                Column {
-                    Text(ch.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = VermilionPrimary)
-                    Text("${ch.volume} · 原书第 ${ch.page} 页", fontSize = 11.sp, color = MutedInk)
+        val currentIdx = remember(ch.id, allChapters) { allChapters.indexOfFirst { it.id == ch.id } }
+        val prevCh = if (currentIdx > 0) allChapters[currentIdx - 1] else null
+        val nextCh = if (currentIdx in 0 until allChapters.lastIndex) allChapters[currentIdx + 1] else null
+
+        FullScreenChapterReaderDialog(
+            chapter = ch,
+            highlightQuery = query,
+            fontSizeSp = readerFontSize,
+            onCycleFontSize = {
+                readerFontSize = when {
+                    readerFontSize < 14f -> 15f
+                    readerFontSize < 17f -> 18f
+                    else -> 13f
                 }
             },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(380.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        text = ch.content,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = InkText
-                    )
-                }
+            onCopy = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText(ch.title, "${ch.title}（${ch.volume} · 第${ch.page}页）\n\n${ch.content}"))
+                Toast.makeText(context, "已复制本章原典全文", Toast.LENGTH_SHORT).show()
             },
-            confirmButton = {
-                Button(onClick = {
-                    readingChapter = null
-                    onAskAi("请结合《玉匣记》${ch.volume}第${ch.page}页「${ch.title}」的原典内容，用通俗白话给我系统讲解一遍，并说明现代生活如何参考。")
-                }) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("让 AI 白话精讲")
-                }
+            hasPrev = prevCh != null,
+            hasNext = nextCh != null,
+            onPrev = { prevCh?.let { readingChapter = it } },
+            onNext = { nextCh?.let { readingChapter = it } },
+            onAskAi = {
+                readingChapter = null
+                onAskAi("请结合《玉匣记》${ch.volume}第${ch.page}页「${ch.title}」的原典内容，用通俗白话给我系统讲解一遍，并说明现代生活如何参考。")
             },
-            dismissButton = {
-                TextButton(onClick = { readingChapter = null }) {
-                    Text("关闭")
-                }
-            }
+            onDismiss = { readingChapter = null }
         )
     }
 
@@ -462,7 +498,7 @@ fun FullBookEncyclopediaPage(
             FilterChip(
                 selected = mode == 0,
                 onClick = { mode = 0 },
-                label = { Text("全书四卷原文 (${YuXiaJiAssetRepository.allChapters().size}篇)", fontSize = 12.sp) }
+                label = { Text("全书四卷原文 (${allChapters.size}篇)", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = mode == 1,
@@ -475,8 +511,15 @@ fun FullBookEncyclopediaPage(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("全文检索 257 页原典（如：观音圣诞、鹤神、嫁娶不将、金符经）", fontSize = 12.5.sp) },
+                placeholder = { Text("全文检索 257 页（支持无空格如「观音圣诞」「搬家」「鹤神」）", fontSize = 12.sp) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VermilionPrimary) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "清空", tint = MutedInk, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -511,49 +554,63 @@ fun FullBookEncyclopediaPage(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(hits, key = { it.chapter.id }) { hit ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { readingChapter = hit.chapter },
-                        shape = RoundedCornerShape(12.dp),
-                        color = IvorySurface,
-                        border = BorderStroke(1.dp, SubtleBorder)
-                    ) {
-                        Column(modifier = Modifier.padding(11.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = hit.chapter.title,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = VermilionPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(shape = RoundedCornerShape(4.dp), color = JadeBg) {
+                if (hits.isEmpty()) {
+                    item {
+                        EmptySearchState(
+                            query = query,
+                            hint = "试试切换为「全部」卷次或使用更简短的关键词（如「搬家」「观音」「鹤神」「周堂」）。",
+                            onClear = {
+                                query = ""
+                                selectedVolume = "全部"
+                            },
+                            onAskAi = { onAskAi("请在《绘图全本玉匣记》中帮我检索并讲解关于「${query.trim()}」的原典记载。") }
+                        )
+                    }
+                } else {
+                    items(hits, key = { it.chapter.id }) { hit ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { readingChapter = hit.chapter },
+                            shape = RoundedCornerShape(12.dp),
+                            color = IvorySurface,
+                            border = BorderStroke(1.dp, SubtleBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(11.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "${hit.chapter.volume} · p.${hit.chapter.page}",
-                                        fontSize = 10.sp,
-                                        color = JadeGood,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = hit.chapter.title,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VermilionPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(shape = RoundedCornerShape(4.dp), color = JadeBg) {
+                                        Text(
+                                            text = "${hit.chapter.volume} · p.${hit.chapter.page}",
+                                            fontSize = 10.sp,
+                                            color = JadeGood,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = hit.snippet,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.5.sp,
+                                    color = MutedInk,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = hit.snippet,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.5.sp,
-                                color = MutedInk,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
@@ -583,7 +640,7 @@ fun FullBookEncyclopediaPage(
                                     .width(74.dp)
                                     .height(104.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF9F4E8))
+                                    .background(ArtPaperBg)
                             ) {
                                 AssetBitmapImage(
                                     assetPath = dg.pageAsset,
@@ -604,6 +661,186 @@ fun FullBookEncyclopediaPage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenChapterReaderDialog(
+    chapter: BookChapter,
+    highlightQuery: String,
+    fontSizeSp: Float,
+    onCycleFontSize: () -> Unit,
+    onCopy: () -> Unit,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onAskAi: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val highlightBg = GoldAccent.copy(alpha = 0.28f)
+    val highlightFg = VermilionPrimary
+    val annotatedBody = remember(chapter.id, highlightQuery, highlightFg, highlightBg) {
+        buildHighlightedChapterText(chapter.content, highlightQuery, highlightFg, highlightBg)
+    }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(chapter.id) {
+        scrollState.scrollTo(0)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = PaperBackground
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Reader Bar
+                Surface(color = IvorySurface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = chapter.title,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = VermilionPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${chapter.volume} · 原书第 ${chapter.page} 页 · 字号 ${fontSizeSp.toInt()}sp",
+                                fontSize = 11.sp,
+                                color = MutedInk
+                            )
+                        }
+                        IconButton(onClick = onCycleFontSize) {
+                            Icon(Icons.Rounded.FormatSize, contentDescription = "切换字号", tint = InkText)
+                        }
+                        IconButton(onClick = onCopy) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "复制全文", tint = InkText)
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "关闭阅读器", tint = InkText)
+                        }
+                    }
+                }
+                HorizontalDivider(color = SubtleBorder)
+
+                // Immersive selectable body
+                SelectionContainer(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = annotatedBody,
+                        fontSize = fontSizeSp.sp,
+                        lineHeight = (fontSizeSp * 1.62f).sp,
+                        color = InkText
+                    )
+                }
+
+                // Bottom navigation bar
+                HorizontalDivider(color = SubtleBorder)
+                Surface(color = IvorySurface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onPrev,
+                            enabled = hasPrev,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("上一篇", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = onAskAi,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("让 AI 白话精讲", fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onNext,
+                            enabled = hasNext,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("下一篇", fontSize = 12.sp)
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildHighlightedChapterText(
+    content: String,
+    rawQuery: String,
+    highlightFg: Color,
+    highlightBg: Color
+): AnnotatedString {
+    val q = SmartChineseSearch.normalize(rawQuery)
+    if (q.isEmpty()) return AnnotatedString(content)
+    val terms = buildList {
+        val primaries = SmartChineseSearch.extractPrimaryTerms(q)
+        addAll(primaries)
+        primaries.forEach { t ->
+            addAll(SmartChineseSearch.synonymsFor(t))
+            addAll(SmartChineseSearch.extractSubTokens(t))
+        }
+    }.filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }
+
+    val normContent = SmartChineseSearch.normalize(content)
+    val spans = mutableListOf<IntRange>()
+    for (term in terms) {
+        var idx = normContent.indexOf(term)
+        while (idx >= 0) {
+            val end = (idx + term.length).coerceAtMost(content.length)
+            spans.add(idx until end)
+            idx = normContent.indexOf(term, end)
+        }
+    }
+    if (spans.isEmpty()) return AnnotatedString(content)
+
+    return buildAnnotatedString {
+        append(content)
+        spans.forEach { range ->
+            addStyle(
+                SpanStyle(
+                    fontWeight = FontWeight.Bold,
+                    color = highlightFg,
+                    background = highlightBg
+                ),
+                start = range.first,
+                end = range.last + 1
+            )
         }
     }
 }

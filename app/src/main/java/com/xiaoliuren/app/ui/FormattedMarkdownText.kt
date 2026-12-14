@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -54,7 +55,10 @@ import com.xiaoliuren.app.ui.theme.InkText
 import com.xiaoliuren.app.ui.theme.JadeBg
 import com.xiaoliuren.app.ui.theme.JadeGood
 import com.xiaoliuren.app.ui.theme.MutedInk
+import com.xiaoliuren.app.ui.theme.SoftCardBg
 import com.xiaoliuren.app.ui.theme.SubtleBorder
+import com.xiaoliuren.app.ui.theme.TableHeaderBg
+import com.xiaoliuren.app.ui.theme.TableSurfaceBg
 import com.xiaoliuren.app.ui.theme.VermilionPrimary
 
 /**
@@ -119,6 +123,11 @@ fun ThinkingProcessCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    androidx.compose.runtime.LaunchedEffect(isThinkingActive, thinkingContent.isNotEmpty()) {
+        if (isThinkingActive && thinkingContent.isNotEmpty()) {
+            expanded = true
+        }
+    }
     val dotColor = if (isThinkingActive) VermilionPrimary else JadeGood
     val bgColor = if (isThinkingActive) GoldBg else JadeBg
 
@@ -201,173 +210,177 @@ fun FormattedMarkdownText(
     modifier: Modifier = Modifier
 ) {
     val lines = remember(markdown) { markdown.replace("\r\n", "\n").split("\n") }
+    val ink = InkText
+    val vermilion = VermilionPrimary
+    val codeBg = SoftCardBg
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        var i = 0
-        while (i < lines.size) {
-            val rawLine = lines[i]
-            val trimmed = rawLine.trim()
+    SelectionContainer {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            var i = 0
+            while (i < lines.size) {
+                val rawLine = lines[i]
+                val trimmed = rawLine.trim()
 
-            when {
-                trimmed.isEmpty() -> {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    i++
-                }
-                trimmed == "---" || trimmed == "***" || trimmed == "___" -> {
-                    HorizontalDivider(
-                        color = SubtleBorder,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                    i++
-                }
-                trimmed.startsWith("### ") -> {
-                    val headingText = trimmed.removePrefix("### ").trim()
-                    val headingColor = when {
-                        headingText.contains("❌") || headingText.contains("避") || headingText.contains("别") -> CrimsonBad
-                        headingText.contains("⭐") || headingText.contains("黄金") -> JadeGood
-                        else -> VermilionPrimary
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = parseInlineMarkdown(headingText),
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = headingColor
-                    )
-                    i++
-                }
-                trimmed.startsWith("## ") -> {
-                    val headingText = trimmed.removePrefix("## ").trim()
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.5.dp)
-                                .height(16.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(VermilionPrimary)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = parseInlineMarkdown(headingText),
-                            fontSize = 15.5.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = InkText
-                        )
-                    }
-                    i++
-                }
-                trimmed.startsWith("# ") -> {
-                    val headingText = trimmed.removePrefix("# ").trim()
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = parseInlineMarkdown(headingText),
-                        fontSize = 16.5.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = VermilionPrimary
-                    )
-                    i++
-                }
-                trimmed.startsWith("> ") -> {
-                    val quoteText = trimmed.removePrefix("> ").trim()
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = GoldBg,
-                        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.3f))
-                    ) {
-                        Text(
-                            text = parseInlineMarkdown(quoteText),
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = InkText,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
-                    }
-                    i++
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
-                    val itemText = trimmed.drop(2).trim()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 4.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(VermilionPrimary.copy(alpha = 0.75f))
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = parseInlineMarkdown(itemText),
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            color = InkText,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    i++
-                }
-                trimmed.matches(Regex("^\\d+\\.\\s+.*")) -> {
-                    val dotIdx = trimmed.indexOf('.')
-                    val numPrefix = trimmed.substring(0, dotIdx + 1)
-                    val itemText = trimmed.substring(dotIdx + 1).trim()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 2.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = numPrefix,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = VermilionPrimary,
-                            modifier = Modifier.width(22.dp)
-                        )
-                        Text(
-                            text = parseInlineMarkdown(itemText),
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            color = InkText,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    i++
-                }
-                trimmed.startsWith("|") && trimmed.endsWith("|") -> {
-                    // Collect consecutive table rows
-                    val tableRows = mutableListOf<List<String>>()
-                    while (i < lines.size) {
-                        val t = lines[i].trim()
-                        if (!t.startsWith("|") || !t.endsWith("|")) break
-                        val cells = t.trim('|').split("|").map { it.trim() }
-                        val isSeparator = cells.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' } }
-                        if (!isSeparator) tableRows.add(cells)
+                when {
+                    trimmed.isEmpty() -> {
+                        Spacer(modifier = Modifier.height(2.dp))
                         i++
                     }
-                    if (tableRows.isNotEmpty()) {
-                        MarkdownTableBlock(tableRows)
+                    trimmed == "---" || trimmed == "***" || trimmed == "___" -> {
+                        HorizontalDivider(
+                            color = SubtleBorder,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                        i++
                     }
-                }
-                else -> {
-                    Text(
-                        text = parseInlineMarkdown(trimmed),
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = InkText
-                    )
-                    i++
+                    trimmed.startsWith("### ") -> {
+                        val headingText = trimmed.removePrefix("### ").trim()
+                        val headingColor = when {
+                            headingText.contains("❌") || headingText.contains("避") || headingText.contains("别") -> CrimsonBad
+                            headingText.contains("⭐") || headingText.contains("黄金") -> JadeGood
+                            else -> vermilion
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = parseInlineMarkdown(headingText, ink, vermilion, codeBg),
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = headingColor
+                        )
+                        i++
+                    }
+                    trimmed.startsWith("## ") -> {
+                        val headingText = trimmed.removePrefix("## ").trim()
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(vermilion)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = parseInlineMarkdown(headingText, ink, vermilion, codeBg),
+                                fontSize = 15.5.sp,
+                                lineHeight = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ink
+                            )
+                        }
+                        i++
+                    }
+                    trimmed.startsWith("# ") -> {
+                        val headingText = trimmed.removePrefix("# ").trim()
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = parseInlineMarkdown(headingText, ink, vermilion, codeBg),
+                            fontSize = 16.5.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = vermilion
+                        )
+                        i++
+                    }
+                    trimmed.startsWith("> ") -> {
+                        val quoteText = trimmed.removePrefix("> ").trim()
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = GoldBg,
+                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                text = parseInlineMarkdown(quoteText, ink, vermilion, codeBg),
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = ink,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                        i++
+                    }
+                    trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
+                        val itemText = trimmed.drop(2).trim()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 4.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 7.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(vermilion.copy(alpha = 0.75f))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = parseInlineMarkdown(itemText, ink, vermilion, codeBg),
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                color = ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        i++
+                    }
+                    trimmed.matches(Regex("^\\d+\\.\\s+.*")) -> {
+                        val dotIdx = trimmed.indexOf('.')
+                        val numPrefix = trimmed.substring(0, dotIdx + 1)
+                        val itemText = trimmed.substring(dotIdx + 1).trim()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = numPrefix,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = vermilion,
+                                modifier = Modifier.width(22.dp)
+                            )
+                            Text(
+                                text = parseInlineMarkdown(itemText, ink, vermilion, codeBg),
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                color = ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        i++
+                    }
+                    trimmed.startsWith("|") && trimmed.endsWith("|") -> {
+                        val tableRows = mutableListOf<List<String>>()
+                        while (i < lines.size) {
+                            val t = lines[i].trim()
+                            if (!t.startsWith("|") || !t.endsWith("|")) break
+                            val cells = t.trim('|').split("|").map { it.trim() }
+                            val isSeparator = cells.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' } }
+                            if (!isSeparator) tableRows.add(cells)
+                            i++
+                        }
+                        if (tableRows.isNotEmpty()) {
+                            MarkdownTableBlock(tableRows, ink, vermilion, codeBg)
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = parseInlineMarkdown(trimmed, ink, vermilion, codeBg),
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            color = ink
+                        )
+                        i++
+                    }
                 }
             }
         }
@@ -375,12 +388,17 @@ fun FormattedMarkdownText(
 }
 
 @Composable
-private fun MarkdownTableBlock(rows: List<List<String>>) {
+private fun MarkdownTableBlock(
+    rows: List<List<String>>,
+    ink: Color,
+    vermilion: Color,
+    codeBg: Color
+) {
     val colCount = rows.maxOfOrNull { it.size } ?: return
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(8.dp),
-        color = Color(0xFFFAF6EE),
+        color = TableSurfaceBg,
         border = BorderStroke(1.dp, SubtleBorder)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -389,18 +407,18 @@ private fun MarkdownTableBlock(rows: List<List<String>>) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isHeader) Color(0xFFEFE7D7) else Color.Transparent)
+                        .background(if (isHeader) TableHeaderBg else Color.Transparent)
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (c in 0 until colCount) {
                         val cellText = cells.getOrElse(c) { "" }
                         Text(
-                            text = parseInlineMarkdown(cellText),
+                            text = parseInlineMarkdown(cellText, ink, vermilion, codeBg),
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
-                            color = InkText,
+                            color = ink,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 2.dp)
@@ -415,14 +433,19 @@ private fun MarkdownTableBlock(rows: List<List<String>>) {
     }
 }
 
-private fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
+private fun parseInlineMarkdown(
+    text: String,
+    inkColor: Color,
+    accentColor: Color,
+    codeBgColor: Color
+): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
         when {
             text.startsWith("**", i) -> {
                 val end = text.indexOf("**", i + 2)
                 if (end > i + 2) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = InkText)) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = inkColor)) {
                         append(text.substring(i + 2, end))
                     }
                     i = end + 2
@@ -437,8 +460,8 @@ private fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedS
                     withStyle(
                         SpanStyle(
                             fontWeight = FontWeight.SemiBold,
-                            color = VermilionPrimary,
-                            background = Color(0xFFF3EAE0)
+                            color = accentColor,
+                            background = codeBgColor
                         )
                     ) {
                         append(" ${text.substring(i + 1, end)} ")

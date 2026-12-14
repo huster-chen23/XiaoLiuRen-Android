@@ -115,6 +115,33 @@ object XiaoLiuRenCalculator {
         return calculate(dt, lateZiRule, highlightCurrentShichen)
     }
 
+    /**
+     * Traditional 3-number Xiao Liu Ren divination (三数报数起卦法):
+     * Any 3 positive integers (n1, n2, n3) -> 初宫(n1) -> 中宫(n2) -> 末宫(n3).
+     */
+    fun calculateByThreeNumbers(
+        n1: Int,
+        n2: Int,
+        n3: Int,
+        baseDateTime: LocalDateTime = LocalDateTime.now(),
+        lateZiRule: LateZiRule = LateZiRule.TRADITIONAL_23
+    ): XiaoLiuRenResult {
+        val a = n1.coerceAtLeast(1)
+        val b = n2.coerceAtLeast(1)
+        val c = n3.coerceAtLeast(1)
+        val snap = LunarCalendar.snapshot(baseDateTime, lateZiRule)
+        val m1 = ((a - 1) % 6) + 1
+        val d2 = ((b - 1) % 6) + 1
+        val h3 = ((c - 1) % 6) + 1
+        return calculateFromLunar(
+            snapshot = snap,
+            lunarMonth = m1,
+            lunarDay = d2,
+            shichenNumber = h3,
+            highlightCurrentShichen = false
+        )
+    }
+
     fun calculateFromLunar(
         snapshot: CalendarSnapshot,
         lunarMonth: Int,
